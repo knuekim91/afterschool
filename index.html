@@ -1598,23 +1598,42 @@ function courseForm(c) {
 const courseSlots = (c) => ((S && S.slots) || []).filter((x) => c && x.course_id === c.id).sort((a, b) => a.seq - b.seq);
 const teamLabel = (c) => { const sl = courseSlots(c); return sl.length ? sl.map((x) => `${x.subject} ${x.teacher_name}`).join(', ') : c.teacher_name; };
 function teamRow(i, s, n) {
-  const dp = (s && s.day_periods) || {}, perday = Object.keys(dp).length > 0;
+  const dp = (s && s.day_periods) || {}, dpd = (s && s.date_periods) || {};
+  const mode = Object.keys(dpd).length ? 'perdate' : Object.keys(dp).length ? 'perday' : 'common';
+  const perday = mode === 'perday';
   const on = (d) => ((s && s.days) || []).includes(d);
+  const dateInputs = Object.keys(dpd).sort().map((d) => `<div style="display:flex;align-items:center;gap:8px;margin:3px 0"><span style="min-width:110px">${md(d)}(${dow(d)})</span><input data-date="${d}" value="${esc(dpd[d])}" placeholder="교시·시간 (예: 1·2교시 (08:40~10:30))" style="flex:1"></div>`).join('');
   return `<div class="team-row${i >= n ? ' hidden' : ''}" style="border:1px solid #ddd;border-radius:10px;padding:8px 10px;margin:6px 0">
     <div class="row"><div><label>${i + 1}번 과목 <span class="req">*</span></label><input name="ss${i}" value="${esc((s && s.subject) || '')}" placeholder="예: 국어"></div>
       <div><label>담당 교사 <span class="req">*</span></label><select name="st${i}">${S.teachers.map((t) => `<option value="${t.id}" ${t.id === ((s && s.teacher_id) || S.me.id) ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
       <div style="flex:2 1 260px"><label>이 강사의 입금 계좌 <span class="req">*</span> <span class="sub">(수당 입금용)</span></label><input name="pa${i}" value="${esc((s && s.pay_account) || '')}" placeholder="예: 농협 301-0000-0000-00 홍길동"></div></div>
-    <div class="row"><div><label>교시 설정</label><select name="sm${i}"><option value="common" ${perday ? '' : 'selected'}>모든 요일 같은 교시</option><option value="perday" ${perday ? 'selected' : ''}>요일별로 다른 교시</option></select></div>
-      <div class="common-only ${perday ? 'hidden' : ''}" style="flex:2 1 240px"><label>교시·시간 <span class="req">*</span></label><input name="sp${i}" value="${esc((s && s.period) || '')}" placeholder="예: 1·2교시 (08:40~10:30)"></div></div>
+    <div class="row"><div><label>교시 설정</label><select name="sm${i}"><option value="common" ${mode === 'common' ? 'selected' : ''}>모든 요일 같은 교시</option><option value="perday" ${mode === 'perday' ? 'selected' : ''}>요일별로 다른 교시</option><option value="perdate" ${mode === 'perdate' ? 'selected' : ''}>날짜별로 다른 교시 (2주 이상 운영)</option></select></div>
+      <div class="common-only ${mode === 'common' ? '' : 'hidden'}" style="flex:2 1 240px"><label>교시·시간 <span class="req">*</span></label><input name="sp${i}" value="${esc((s && s.period) || '')}" placeholder="예: 1·2교시 (08:40~10:30)"></div></div>
     <div><label>요일 <span class="req">*</span> ${perday ? '' : ''}</label>
       ${[1, 2, 3, 4, 5].map((d) => `<div style="display:flex;align-items:center;gap:10px;margin:3px 0"><label style="min-width:70px;color:inherit;font-size:15px"><input type="checkbox" name="sd${i}" value="${d}" ${on(d) ? 'checked' : ''}> ${DAY[d]}</label>
-        <input class="pd-only ${perday ? '' : 'hidden'}" name="pd${i}_${d}" value="${esc(dp[d] || '')}" placeholder="${DAY[d]}요일 교시·시간 (예: 1·2교시 (08:40~10:30))" style="flex:1"></div>`).join('')}</div></div>`;
+        <input class="pd-only ${perday ? '' : 'hidden'}" name="pd${i}_${d}" value="${esc(dp[d] || '')}" placeholder="${DAY[d]}요일 교시·시간 (예: 1·2교시 (08:40~10:30))" style="flex:1"></div>`).join('')}</div>
+      <div class="pdt-only ${mode === 'perdate' ? '' : 'hidden'}" style="margin-top:6px"><label>날짜별 교시·시간 <span class="req">*</span> <span class="sub">(수업 날짜는 위 「강의 날짜」에서 고릅니다)</span></label>
+        <div class="pdt-box" data-i="${i}">${dateInputs || '<span class="sub">요일을 고르고 수업 날짜를 선택하면 날짜가 나타납니다.</span>'}</div></div></div>`;
 }
 function applySlotMode(row) {
-  const perday = row.querySelector('select[name^=sm]').value === 'perday';
-  row.querySelectorAll('.pd-only').forEach((el) => el.classList.toggle('hidden', !perday));
-  row.querySelectorAll('.common-only').forEach((el) => el.classList.toggle('hidden', perday));
+  const mode = row.querySelector('select[name^=sm]').value;
+  row.querySelectorAll('.pd-only').forEach((el) => el.classList.toggle('hidden', mode !== 'perday'));
+  row.querySelectorAll('.common-only').forEach((el) => el.classList.toggle('hidden', mode !== 'common'));
+  row.querySelectorAll('.pdt-only').forEach((el) => el.classList.toggle('hidden', mode !== 'perdate'));
 }
+// 날짜별 교시 상자: 고른 수업 날짜 중 이 과목의 요일에 해당하는 날짜마다 교시 칸을 만듭니다(입력값은 유지)
+function refreshPdt(f) {
+  const on = [...document.querySelectorAll('#dateChips .chip.on')].map((b) => b.dataset.d);
+  for (let i = 0; i < teamN(f); i++) {
+    const box = f.querySelector(`.pdt-box[data-i="${i}"]`); if (!box) continue;
+    const old = Object.fromEntries([...box.querySelectorAll('input[data-date]')].map((x) => [x.dataset.date, x.value]));
+    const days = [...f.querySelectorAll(`[name=sd${i}]:checked`)].map((x) => +x.value);
+    const mine = on.filter((d) => days.includes(toDate(d).getDay() || 7)).sort();
+    box.innerHTML = mine.length ? mine.map((d) => `<div style="display:flex;align-items:center;gap:8px;margin:3px 0"><span style="min-width:110px">${md(d)}(${dow(d)})</span><input data-date="${d}" value="${esc(old[d] || '')}" placeholder="교시·시간 (예: 1·2교시 (08:40~10:30))" style="flex:1"></div>`).join('')
+      : '<span class="sub">요일을 고르고 수업 날짜를 선택하면 날짜가 나타납니다.</span>';
+  }
+}
+const isodowOf = (d) => toDate(d).getDay() || 7;
 const isTeam = (f) => f.querySelector('[name=kind]').value === 'team';
 const teamN = (f) => +f.querySelector('[name=team_n]').value || 2;
 function toggleTeam(f) {
@@ -1637,12 +1656,15 @@ function syncTeam(f) {                    // 강사별 요일 합계 → 강좌 
 function teamSlots(f) {
   const n = teamN(f), out = [];
   for (let i = 0; i < n; i++) {
-    const perday = f.querySelector(`[name=sm${i}]`).value === 'perday';
+    const mode = f.querySelector(`[name=sm${i}]`).value, perday = mode === 'perday', perdate = mode === 'perdate';
     const days = [...f.querySelectorAll(`[name=sd${i}]:checked`)].map((x) => +x.value);
     const day_periods = perday ? Object.fromEntries(days.map((d) => [d, f.querySelector(`[name=pd${i}_${d}]`).value.trim()])) : null;
-    const period = perday ? days.map((d) => `${DAY[d]} ${day_periods[d]}`).join(', ') : f.querySelector(`[name=sp${i}]`).value.trim();
+    const date_periods = perdate ? Object.fromEntries([...f.querySelectorAll(`.pdt-box[data-i="${i}"] input[data-date]`)]
+      .map((x) => [x.dataset.date, x.value.trim()]).filter(([, v]) => v)) : null;
+    const period = perday || perdate ? '' : f.querySelector(`[name=sp${i}]`).value.trim();
+    const shown = perday ? days.map((d) => `${DAY[d]} ${day_periods[d]}`).join(', ') : period;
     out.push({ subject: f.querySelector(`[name=ss${i}]`).value.trim(), teacher_id: +f.querySelector(`[name=st${i}]`).value || null,
-      days, period, day_periods, pay_account: f.querySelector(`[name=pa${i}]`).value.trim(), perday });
+      days, period: shown, day_periods, date_periods, pay_account: f.querySelector(`[name=pa${i}]`).value.trim(), perday, perdate });
   }
   return out;
 }
@@ -1658,13 +1680,16 @@ function teacherBusy(tid, exclude) {
   (S.slots || []).forEach((x) => {
     if (x.course_id === exclude || x.teacher_id !== tid) return;
     const label = (courseById(x.course_id) || {}).title || '팀티칭';
-    if (x.day_periods) Object.entries(x.day_periods).forEach(([d, p]) => out.push({ d: +d, p: periodNums(p), label }));
+    if (x.date_periods && Object.keys(x.date_periods).length) Object.entries(x.date_periods).forEach(([dt, p]) => out.push({ d: isodowOf(dt), p: periodNums(p), label, date: dt }));
+    else if (x.day_periods) Object.entries(x.day_periods).forEach(([d, p]) => out.push({ d: +d, p: periodNums(p), label }));
     else (x.days || []).forEach((d) => out.push({ d, p: periodNums(x.period), label }));
   });
   return out;
 }
 function formEntries(f) {                // 이 폼의 강사별 요일·교시
-  if (isTeam(f)) return teamSlots(f).flatMap((x) => x.days.map((d) => ({ tid: x.teacher_id, d, p: periodNums(x.perday ? x.day_periods[d] : x.period), who: x.subject })));
+  if (isTeam(f)) return teamSlots(f).flatMap((x) => x.perdate
+    ? Object.entries(x.date_periods || {}).map(([date, p]) => ({ tid: x.teacher_id, d: isodowOf(date), p: periodNums(p), who: x.subject, date }))
+    : x.days.map((d) => ({ tid: x.teacher_id, d, p: periodNums(x.perday ? x.day_periods[d] : x.period), who: x.subject })));
   const tf = f.querySelector('[name=teacher_id]'), tid = tf ? +tf.value : S.me.id, p = periodNums(f.querySelector('[name=period]').value);
   return [...f.querySelectorAll('[name=days]:checked')].map((x) => ({ tid, d: +x.value, p, who: '이 강좌' }));
 }
@@ -1673,10 +1698,10 @@ function clashes(f) {
   const id = +f.querySelector('[name=id]').value || undefined, mine = formEntries(f), out = [];
   const nameOf = (tid) => ((S.teachers.find((t) => t.id === tid) || {}).name) || '교사';
   mine.forEach((e) => teacherBusy(e.tid, id).forEach((b) => {
-    if (b.d === e.d && overlap(e.p, b.p)) out.push(`${nameOf(e.tid)} · ${DAY[e.d]}요일 ${[...e.p].join(',')}교시 ↔ 「${b.label}」`);
+    if (b.d === e.d && (!b.date || !e.date || b.date === e.date) && overlap(e.p, b.p)) out.push(`${nameOf(e.tid)} · ${DAY[e.d]}요일 ${[...e.p].join(',')}교시 ↔ 「${b.label}」`);
   }));
   mine.forEach((a, i) => mine.slice(i + 1).forEach((b) => {        // 같은 강좌 안: 강사가 달라도 같은 시간이면 겹침
-    if (a.d === b.d && a.who !== b.who && overlap(a.p, b.p)) out.push(`${DAY[a.d]}요일 ${[...a.p].filter((n) => b.p.has(n)).join(',')}교시: 「${a.who}」(${nameOf(a.tid)})과 「${b.who}」(${nameOf(b.tid)}) 시간이 겹칩니다`);
+    if (a.d === b.d && (!a.date || !b.date || a.date === b.date) && a.who !== b.who && overlap(a.p, b.p)) out.push(`${DAY[a.d]}요일 ${[...a.p].filter((n) => b.p.has(n)).join(',')}교시: 「${a.who}」(${nameOf(a.tid)})과 「${b.who}」(${nameOf(b.tid)}) 시간이 겹칩니다`);
   }));
   return [...new Set(out)];
 }
@@ -1697,7 +1722,12 @@ function courseMissing(f) {
       if (!x.subject) add(`팀티칭 ${i + 1}번 과목명`, f.querySelector(`[name=ss${i}]`));
       if (!x.teacher_id) add(`팀티칭 ${i + 1}번 담당 교사`, f.querySelector(`[name=st${i}]`));
       if (!x.days.length) add(`팀티칭 ${i + 1}번 요일`, row);
-      if (!x.perday && !x.period) add(`팀티칭 ${i + 1}번 교시·시간`, f.querySelector(`[name=sp${i}]`));
+      if (!x.perday && !x.perdate && !x.period) add(`팀티칭 ${i + 1}번 교시·시간`, f.querySelector(`[name=sp${i}]`));
+      if (x.perdate) {
+        const box = f.querySelector(`.pdt-box[data-i="${i}"]`);
+        if (!Object.keys(x.date_periods || {}).length) add(`팀티칭 ${i + 1}번 날짜별 교시`, box);
+        box.querySelectorAll('input[data-date]').forEach((inp) => { if (!inp.value.trim()) add(`팀티칭 ${i + 1}번 ${md(inp.dataset.date)} 교시·시간`, inp); });
+      }
       if (x.perday) x.days.forEach((d) => { if (!x.day_periods[d]) add(`팀티칭 ${i + 1}번 ${DAY[d]}요일 교시·시간`, f.querySelector(`[name=pd${i}_${d}]`)); });
       if (!x.pay_account) add(`팀티칭 ${i + 1}번 입금 계좌`, f.querySelector(`[name=pa${i}]`));
     });
@@ -1923,7 +1953,7 @@ const A = {
   chipDays: () => { const ds = $('#modal form').dataset.days.split(',').map(Number); document.querySelectorAll('#dateChips .chip').forEach((b) => b.classList.toggle('on', ds.includes(toDate(b.dataset.d).getDay()))); countDates(); },
   chipNone: () => { document.querySelectorAll('#dateChips .chip').forEach((b) => b.classList.remove('on')); countDates(); },
   courseDel: (el) => { if (confirm('이 강좌를 삭제할까요?')) run(async () => { await api('as_delete_course', { p_course: +el.dataset.id }); await refresh(); }, '삭제되었습니다.'); },
-  chip: (el) => { el.classList.toggle('on'); if (el.parentElement.classList.contains('drow')) el.parentElement.classList.toggle('on', el.classList.contains('on')); countDates(); },
+  chip: (el) => { el.classList.toggle('on'); if (el.parentElement.classList.contains('drow')) el.parentElement.classList.toggle('on', el.classList.contains('on')); countDates(); const fm = el.closest('form'); if (fm && fm.querySelector('#teamBox')) refreshPdt(fm); },
   pal: (el) => { view.mark = el.dataset.v; document.querySelectorAll('.pal [data-a=pal]').forEach((b) => b.classList.toggle('on', b.dataset.v === view.mark)); },
   palCustom: () => { const m = prompt('출석부에 넣을 표시를 적어 주세요 (예: 조퇴, 체험학습)', ''); if (m && m.trim()) { view.mark = m.trim().slice(0, 20); document.querySelectorAll('.pal [data-a=pal]').forEach((b) => b.classList.remove('on')); toast(`'${view.mark}' 표시를 골랐습니다. 칸을 눌러 넣으세요.`); } },
   att: (el) => { const k = attKey(+el.dataset.id, +el.dataset.s, el.dataset.d, +el.dataset.i); const cur = ATT.get(k) || '';
@@ -2182,7 +2212,7 @@ document.addEventListener('change', (e) => {
     if (/^sm\d$/.test(e.target.name)) applySlotMode(e.target.closest('.team-row'));
     if (isTeam(fm)) syncTeam(fm);
     showClash(fm);
-    if (/^(kind|team_n|sm\d|sd\d|sp\d|pd\d+_\d)$/.test(e.target.name)) return fillDates(null, $('#modal [name=type_code]').value);
+    if (/^(kind|team_n|sm\d|sd\d|sp\d|pd\d+_\d)$/.test(e.target.name)) { fillDates(null, $('#modal [name=type_code]').value); refreshPdt(fm); return; }
   }
   const k = e.target.dataset && e.target.dataset.c;
   if (!k) return;
