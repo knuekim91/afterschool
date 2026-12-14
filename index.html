@@ -1112,7 +1112,8 @@ function allCoursesView() {
   const min = S.term.min_students, adm = isAdmin();
   const rows = S.courses.map((c) => {
     const t = typeOf(c.type_code), low = c.status !== 'cancelled' && c.enrolled < min;
-    return `<tr class="${low ? 'low' : ''}"><td class="nowrap">${esc(t.name)}<br><span class="sub">${daysText(c)}${c.period ? ' ' + esc(c.period) : ''}</span></td>
+    const perText = c.period ? esc(c.period).replace(/ \/ |, /g, (m) => m.trim() + '<br>') : '';   // 긴 교시 목록은 줄바꿈
+    return `<tr class="${low ? 'low' : ''}"><td>${esc(t.name)}<br><span class="sub">${daysText(c)}${c.period ? '<br>' + perText : ''}</span></td>
       <td>${esc(c.title)}</td><td class="nowrap">${esc(c.teacher_name)}</td><td>${esc(c.room)}</td>
       <td class="nowrap">${c.grades.join(',')}</td>
       <td class="nowrap">${capText(c)}${low ? ' <span class="tag warn">인원 미달</span>' : ''}</td>
