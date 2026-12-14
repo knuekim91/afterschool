@@ -1654,26 +1654,37 @@ function teamRow(i, s, n) {
   const dp = (s && s.day_periods) || {}, dpd = (s && s.date_periods) || {};
   const mode = Object.keys(dpd).length ? 'perdate' : Object.keys(dp).length ? 'perday' : 'common';
   const perday = mode === 'perday';
+  const CLBL = 'display:inline-flex;align-items:center;gap:3px;border:1px solid #ccc;border-radius:8px;padding:2px 8px;margin:0;font-size:14px;cursor:pointer;';
+  const strike = (k) => (periodTimeOf(k) ? '' : 'text-decoration:line-through;color:#999');
+  const cSel = periodSet(s && s.period), common = mode === 'common', perdate = mode === 'perdate';
+  const dateRows = Object.keys(dpd).sort().map((d) => tPdtRow(i, d, dpd[d])).join('');
   const on = (d) => ((s && s.days) || []).includes(d);
-  const dateInputs = Object.keys(dpd).sort().map((d) => `<div style="display:flex;align-items:center;gap:8px;margin:3px 0"><span style="min-width:110px">${md(d)}(${dow(d)})</span><input data-date="${d}" value="${esc(dpd[d])}" placeholder="교시·시간 (예: 1·2교시 (08:40~10:30))" style="flex:1"></div>`).join('');
   return `<div class="team-row${i >= n ? ' hidden' : ''}" style="border:1px solid #ddd;border-radius:10px;padding:8px 10px;margin:6px 0">
     <div class="row"><div><label>${i + 1}번 과목 <span class="req">*</span></label><input name="ss${i}" value="${esc((s && s.subject) || '')}" placeholder="예: 국어"></div>
       <div><label>담당 교사 <span class="req">*</span></label><select name="st${i}">${S.teachers.map((t) => `<option value="${t.id}" ${t.id === ((s && s.teacher_id) || S.me.id) ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
       <div style="flex:2 1 260px"><label>이 강사의 입금 계좌 <span class="req">*</span> <span class="sub">(수당 입금용)</span></label><input name="pa${i}" value="${esc((s && s.pay_account) || '')}" placeholder="예: 농협 301-0000-0000-00 홍길동"></div></div>
-    <div class="row"><div><label>교시 설정</label><select name="sm${i}"><option value="common" ${mode === 'common' ? 'selected' : ''}>모든 요일 같은 교시</option><option value="perday" ${mode === 'perday' ? 'selected' : ''}>요일별로 다른 교시</option><option value="perdate" ${mode === 'perdate' ? 'selected' : ''}>날짜별로 다른 교시 (2주 이상 운영)</option></select></div>
-      <div class="common-only ${mode === 'common' ? '' : 'hidden'}" style="flex:2 1 240px"><label>교시·시간 <span class="req">*</span></label><input name="sp${i}" value="${esc((s && s.period) || '')}" placeholder="예: 1·2교시 (08:40~10:30)"></div></div>
-    <div><label>요일 <span class="req">*</span> ${perday ? '' : ''}</label>
-      ${[1, 2, 3, 4, 5].map((d) => { const sel = periodSet(dp[d]); return `<div data-pdday="${d}" style="display:flex;align-items:flex-start;gap:10px;margin:3px 0"><label style="min-width:70px;color:inherit;font-size:15px;padding-top:6px"><input type="checkbox" name="sd${i}" value="${d}" ${on(d) ? 'checked' : ''}> ${DAY[d]}</label>
-        <div class="pd-only ${perday ? '' : 'hidden'}" style="flex:1"><div class="pdgrid${on(d) ? '' : ' hidden'}" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<label style="display:inline-flex;align-items:center;gap:3px;border:1px solid #ccc;border-radius:8px;padding:2px 8px;margin:0;font-size:14px;cursor:pointer;${periodTimeOf(k) ? '' : 'text-decoration:line-through;color:#999'}"><input type="checkbox" name="pdc${i}_${d}" value="${k}" ${periodTimeOf(k) || sel.has(k) ? '' : 'disabled'} ${sel.has(k) ? 'checked' : ''} style="width:auto;margin:0"> ${k}</label>`).join('')}</div>
-        <input name="pd${i}_${d}" value="${esc(dp[d] || '')}" placeholder="${DAY[d]}요일 교시·시간 (체크하면 자동으로 채워집니다)" style="width:100%"></div></div>`; }).join('')}</div>
-      <div class="pdt-only ${mode === 'perdate' ? '' : 'hidden'}" style="margin-top:6px"><label>날짜별 교시·시간 <span class="req">*</span> <span class="sub">(수업 날짜는 위 「강의 날짜」에서 고릅니다)</span></label>
-        <div class="pdt-box" data-i="${i}">${dateInputs || '<span class="sub">요일을 고르고 수업 날짜를 선택하면 날짜가 나타납니다.</span>'}</div></div></div>`;
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0"><label style="margin:0">수업 요일 및 교시 설정 <span class="req">*</span></label>
+      <select name="sm${i}" style="max-width:260px"><option value="common" ${mode === 'common' ? 'selected' : ''}>모든 요일 같은 교시</option><option value="perday" ${mode === 'perday' ? 'selected' : ''}>요일별로 다른 교시</option><option value="perdate" ${mode === 'perdate' ? 'selected' : ''}>날짜별로 다른 교시 (2주 이상 운영)</option></select></div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+      <div style="flex:1 1 300px"><p class="sub" style="margin:0 0 4px">이 강사가 수업하는 요일만 고르세요</p>
+        ${[1, 2, 3, 4, 5].map((d) => { const sel = periodSet(dp[d]); return `<div data-pdday="${d}" style="display:flex;align-items:flex-start;gap:10px;margin:3px 0"><label style="min-width:70px;color:inherit;font-size:15px;padding-top:6px"><input type="checkbox" name="sd${i}" value="${d}" ${on(d) ? 'checked' : ''}> ${DAY[d]}</label>
+          <div class="pd-only ${perday ? '' : 'hidden'}" style="flex:1"><div class="pdgrid${on(d) ? '' : ' hidden'}" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<label style="${CLBL}${strike(k)}"><input type="checkbox" name="pdc${i}_${d}" value="${k}" ${periodTimeOf(k) || sel.has(k) ? '' : 'disabled'} ${sel.has(k) ? 'checked' : ''} style="width:auto;margin:0"> ${k}</label>`).join('')}</div>
+          <input name="pd${i}_${d}" readonly value="${esc(dp[d] || '')}" placeholder="${DAY[d]}요일 교시 (체크하면 자동으로 채워집니다)" style="width:100%"></div></div>`; }).join('')}</div>
+      <div class="common-only ${common ? '' : 'hidden'}" style="flex:2 1 320px"><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<label style="${CLBL}${strike(k)}"><input type="checkbox" name="tpc${i}" value="${k}" ${periodTimeOf(k) || cSel.has(k) ? '' : 'disabled'} ${cSel.has(k) ? 'checked' : ''} style="width:auto;margin:0"> ${k}</label>`).join('')}</div>
+        <input name="sp${i}" readonly value="${esc((s && s.period) || '')}" placeholder="교시를 체크하면 자동으로 채워집니다"></div></div>
+    <div class="pdt-only ${perdate ? '' : 'hidden'}" style="margin-top:6px"><label>날짜별 교시 <span class="req">*</span> <span class="sub">(수업 날짜는 위 「강의 날짜」에서 고릅니다)</span></label>
+      <div class="pdt-box" data-i="${i}">${dateRows || '<span class="sub">요일을 고르고 수업 날짜를 선택하면 날짜가 나타납니다.</span>'}</div></div></div>`;
 }
 function applySlotMode(row) {
   const mode = row.querySelector('select[name^=sm]').value;
   row.querySelectorAll('.pd-only').forEach((el) => el.classList.toggle('hidden', mode !== 'perday'));
   row.querySelectorAll('.common-only').forEach((el) => el.classList.toggle('hidden', mode !== 'common'));
   row.querySelectorAll('.pdt-only').forEach((el) => el.classList.toggle('hidden', mode !== 'perdate'));
+}
+// 날짜별 교시 한 줄: 1~9 체크 + 자동으로 채워지는 교시·시간 문자열(입력값은 체크 상태에서 다시 만듦)
+function tPdtRow(i, d, text) {
+  const sel = periodSet(text), CLBL = 'display:inline-flex;align-items:center;gap:3px;border:1px solid #ccc;border-radius:8px;padding:2px 8px;margin:0;font-size:14px;cursor:pointer;';
+  return `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0"><span style="min-width:110px">${md(d)}(${dow(d)})</span><span style="display:inline-flex;flex-wrap:wrap;gap:4px">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<label style="${CLBL}${periodTimeOf(k) ? '' : 'text-decoration:line-through;color:#999'}"><input type="checkbox" name="tdc${i}" data-tdate="${d}" value="${k}" ${periodTimeOf(k) || sel.has(k) ? '' : 'disabled'} ${sel.has(k) ? 'checked' : ''} style="width:auto;margin:0"> ${k}</label>`).join('')}</span><input data-date="${d}" readonly value="${esc(text || '')}" placeholder="교시를 체크하면 자동으로 채워집니다" style="flex:1 1 200px"></div>`;
 }
 // 날짜별 교시 상자: 고른 수업 날짜 중 이 과목의 요일에 해당하는 날짜마다 교시 칸을 만듭니다(입력값은 유지)
 function refreshPdt(f) {
@@ -1683,7 +1694,7 @@ function refreshPdt(f) {
     const old = Object.fromEntries([...box.querySelectorAll('input[data-date]')].map((x) => [x.dataset.date, x.value]));
     const days = [...f.querySelectorAll(`[name=sd${i}]:checked`)].map((x) => +x.value);
     const mine = on.filter((d) => days.includes(toDate(d).getDay() || 7)).sort();
-    box.innerHTML = mine.length ? mine.map((d) => `<div style="display:flex;align-items:center;gap:8px;margin:3px 0"><span style="min-width:110px">${md(d)}(${dow(d)})</span><input data-date="${d}" value="${esc(old[d] || '')}" placeholder="교시·시간 (예: 1·2교시 (08:40~10:30))" style="flex:1"></div>`).join('')
+    box.innerHTML = mine.length ? mine.map((d) => tPdtRow(i, d, old[d] || '')).join('')
       : '<span class="sub">요일을 고르고 수업 날짜를 선택하면 날짜가 나타납니다.</span>';
   }
 }
@@ -2296,6 +2307,15 @@ document.addEventListener('change', (e) => {
   if (fm && fm.closest && fm.closest('#modal') && fm.querySelector('#teamBox')) {   // 팀티칭 폼
     if (e.target.name === 'kind' || e.target.name === 'team_n') toggleTeam(fm);
     if (/^sm\d$/.test(e.target.name)) applySlotMode(e.target.closest('.team-row'));
+    if (/^tpc\d+$/.test(e.target.name)) {                    // 모든 요일 같은 교시 체크 → 교시·시간 자동 채움
+      const i = e.target.name.slice(3);
+      fm.querySelector(`[name=sp${i}]`).value = periodSlotText([...fm.querySelectorAll(`[name=tpc${i}]:checked`)].map((x) => +x.value));
+    }
+    if (e.target.dataset && e.target.dataset.tdate) {        // 날짜별 교시 체크 → 그 날짜 칸 자동 채움
+      const i = e.target.name.slice(3), d = e.target.dataset.tdate;
+      const nums = [...fm.querySelectorAll(`[name=tdc${i}][data-tdate="${d}"]:checked`)].map((x) => +x.value);
+      fm.querySelector(`.pdt-box[data-i="${i}"] input[data-date="${d}"]`).value = periodSlotText(nums);
+    }
     if (/^pdc\d+_\d$/.test(e.target.name)) {                 // 교시 체크 → 교시·시간 문자열 자동 채움
       const [, i, d] = e.target.name.match(/^pdc(\d+)_(\d)$/);
       const nums = [...fm.querySelectorAll(`[name=pdc${i}_${d}]:checked`)].map((x) => +x.value);
