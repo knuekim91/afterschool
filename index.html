@@ -1597,11 +1597,13 @@ function courseForm(c) {
 // 팀티칭 보조 함수
 const courseSlots = (c) => ((S && S.slots) || []).filter((x) => c && x.course_id === c.id).sort((a, b) => a.seq - b.seq);
 const teamLabel = (c) => { const sl = courseSlots(c); return sl.length ? sl.map((x) => `${x.subject} ${x.teacher_name}`).join(', ') : c.teacher_name; };
-const PERIOD_TIME = { '1·2': '08:40~10:30', '3·4': '10:40~12:30', '8': '16:40~17:30', '8·9': '16:40~18:30' };
+const PERIOD_TIME = { '1·2': '08:40~10:30', '3·4': '10:40~12:30', '8': '16:40~17:30', '8·9': '16:40~18:30' };   // 기준표를 저장하기 전 기본값
 const periodSet = (t) => new Set((String(t || '').split('교시')[0].match(/\d+/g) || []).map(Number));
-function periodText(nums) {                 // [1,2] → "1·2교시 (08:40~10:30)" (시간 기준표에 없으면 시간 없이)
+const periodTimeOf = (n) => (S && S.term && S.term.period_times && S.term.period_times[n]) || '';   // 일정·설정의 교시별 시간 기준표 "08:40~09:25"
+function periodText(nums) {                 // [1,2] → "1·2교시 (08:40~10:30)" (첫 교시 시작 ~ 마지막 교시 끝)
   const a = [...nums].sort((x, y) => x - y); if (!a.length) return '';
-  const key = a.join('·'), tm = PERIOD_TIME[key];
+  const key = a.join('·'), st = a.map(periodTimeOf);
+  const tm = st.every(Boolean) ? `${st[0].split('~')[0]}~${st[st.length - 1].split('~')[1]}` : (PERIOD_TIME[key] || '');
   return `${key}교시${tm ? ` (${tm})` : ''}`;
 }
 function teamRow(i, s, n) {
@@ -1872,6 +1874,11 @@ function settingsView() {
         <p class="sub">허용 기간을 넣으면 체크 여부와 관계없이 그 기간 동안만 교사가 강좌를 개설·수정할 수 있고, 기간이 지나면 자동으로 막힙니다. 두 날짜를 모두 비우면 위 체크값을 따릅니다.</p>
       </div>
       <div class="course-box"><label class="chk-big"><input type="checkbox" name="enroll_open" ${s.enroll_open ? 'checked' : ''}> 학생 수강신청 열기</label></div>
+      <div class="course-box"><h3 style="margin-top:0">교시별 시간 기준표</h3>
+        <p class="sub">여기서 정한 시간이 강좌 교시 칸에 자동으로 붙습니다. 연속된 교시(예: 1·2교시)는 첫 교시 시작 ~ 마지막 교시 끝으로 적힙니다. 비워 둔 교시는 시간 없이 교시만 적힙니다.</p>
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => { const [st, en] = (periodTimeOf(n) || '~').split('~'); return `<div style="display:flex;align-items:center;gap:8px;margin:4px 0"><span style="min-width:70px">${n}교시 :</span><input type="time" name="pt${n}s" value="${st || ''}"> ~ <input type="time" name="pt${n}e" value="${en || ''}"></div>`; }).join('')}
+        <div class="mt"><button type="button" class="small pri" data-a="periodSave">확정</button></div>
+      </div>
       <button class="pri">저장</button>
       <button type="button" class="danger" data-a="termDel" style="float:right">이 방과후학교 삭제</button>
     </form>
@@ -1926,6 +1933,17 @@ const A = {
   term: (el) => run(async () => { try { history.pushState({ term: +el.dataset.id }, ''); } catch (e) {} setTerm(+el.dataset.id); tab = 'my'; view = { cls: '', listFilter: '', detailId: null, addCls: '', mark: '◯', dateSel: '' }; await refresh(); window.scrollTo(0, 0); }),
   terms: () => run(async () => { if (!S || !S.term) return; setTerm(null); closeModal(); await refresh(); window.scrollTo(0, 0); }),
   termDel: () => { if (confirm(`'${S.term.title}'을(를) 삭제할까요?\n강좌가 하나도 없을 때만 삭제됩니다.`)) run(async () => { await api('as_delete_term', { p_id: termId }); setTerm(null); await refresh(); }, '삭제되었습니다.'); },
+  periodSave: (el) => {
+    const f = el.closest('form'), times = {};
+    for (let n = 1; n <= 9; n++) {
+      const st = f.querySelector(`[name=pt${n}s]`).value, en = f.querySelector(`[name=pt${n}e]`).value;
+      if (!st && !en) continue;
+      if (!st || !en) return toast(`${n}교시는 시작·끝 시간을 모두 입력해 주세요.`, true);
+      if (st >= en) return toast(`${n}교시: 끝 시간이 시작 시간보다 늦어야 합니다.`, true);
+      times[n] = `${st}~${en}`;
+    }
+    return run(async () => { await api('as_save_period_times', { p_term: termId, p_times: times }); await refresh(); }, '교시별 시간 기준표를 저장했습니다.');
+  },
   budOpen: () => { budgetOn = true; budTab = 'plan'; BUD = null; render(); },
   budgetBack: () => { budgetOn = false; budEdit = null; BUD = null; render(); },
   budTab: (el) => { budTab = el.dataset.v; budEdit = null; render(); },
