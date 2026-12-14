@@ -298,6 +298,8 @@
   .pvbox { border:1px solid var(--line); border-radius:12px; padding:22px; background:#fff; overflow:auto; }
   .pvbox .sheet { max-width:720px; margin:0 auto; }
   /* PDF 만들 때 쓰는 화면 밖 작업대 */
+  .letter-preview { background:#e9e9ee; padding:12px; border-radius:12px; overflow:auto; }
+  .letter-preview .sheet { display:block; background:#fff; margin:0 auto; zoom:.8; box-shadow:0 2px 10px rgba(0,0,0,.15); }
   #pdfstage { position:fixed; left:-12000px; top:0; background:#fff; padding:0; }
   #pdfstage .sheet { padding:2px; margin-bottom:20px; }
   #busy { position:fixed; inset:0; background:rgba(42,33,64,.55); z-index:30; display:flex; align-items:center; justify-content:center; }
@@ -1083,12 +1085,12 @@ function courseOpenNow(t) {
   return !!t.course_open;
 }
 function teacherView() {
-  const tabs = [['my', '내 강좌'], ['all', '전체 강좌'], ['cls', '반별 수강 현황']];
+  const tabs = [['my', '내 강좌'], ['all', '전체 강좌'], ['letter', '가정통신문'], ['cls', '반별 수강 현황']];
   if (S.me.hr_grade) tabs.splice(1, 0, ['hr', `우리 반 (${S.me.hr_grade}-${S.me.hr_class})`]);
   if (isAdmin()) tabs.push(['dash', '운영 현황'], ['att', '출석부 전체'], ['plan', '강의계획서 전체'], ['people', '명단 관리'], ['pay', '수당 지급표'], ['audit', '변경 기록']);
   if (isSuper()) tabs.push(['set', '일정·설정']);
   if (!tabs.some((t) => t[0] === tab)) tab = 'my';
-  const body = { pay: payView, audit: auditView, dash: dashView, my: myCoursesView, hr: homeroomView, att: attAllView, plan: planAllView, all: allCoursesView, cls: classView, people: peopleView, set: settingsView }[tab]();
+  const body = { pay: payView, audit: auditView, dash: dashView, my: myCoursesView, hr: homeroomView, att: attAllView, plan: planAllView, all: allCoursesView, letter: letterView, cls: classView, people: peopleView, set: settingsView }[tab]();
   return `<div class="tabs">${tabs.map(([k, n]) => `<button data-a="tab" data-v="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>${body}`;
 }
 function statusTag(c) {
@@ -1132,7 +1134,7 @@ function allCoursesView() {
       ${adm ? ' · 정원 조정은 [수정]에서 합니다.' : ''}</p>
     <div class="scroll"><table><thead><tr><th>유형</th><th>강좌명</th><th>교사</th><th>강의실</th><th>학년</th><th>인원</th><th>계획서</th><th>상태</th><th></th></tr></thead>
     <tbody>${rows || '<tr><td colspan="9">개설된 강좌가 없습니다.</td></tr>'}</tbody></table></div>
-    <div class="mt"><button data-a="csvCourses">강좌 현황 CSV 내려받기</button> <button data-a="printPlans">강의계획서 전체 인쇄</button> <button data-a="letterPdf">가정통신문 PDF 저장</button> <button data-a="letterPrint">가정통신문 인쇄</button></div></div>`;
+    <div class="mt"><button data-a="csvCourses">강좌 현황 CSV 내려받기</button> <button data-a="printPlans">강의계획서 전체 인쇄</button></div></div>`;
 }
 function classList() {
   const set = new Map();
@@ -1394,11 +1396,22 @@ async function letterQr() {
   const q = window.qrcode(0, 'M'); q.addData('https://knuekim91.github.io/afterschool/'); q.make();
   return q.createDataURL(4, 0);
 }
+const LETTER_DEFAULT = {
+  greet: '학부모님, 안녕하십니까?\n늘 본교 교육활동에 보내 주시는 관심과 협조에 깊이 감사드립니다. 본교에서는 학생들의 기초학력 향상과 자격증 취득, 취업 역량 강화를 위하여 아래와 같이 방과후학교를 운영하고자 합니다. 자녀가 희망하는 강좌를 신청하여 성실히 참여할 수 있도록 가정에서도 많은 관심과 격려를 부탁드립니다.',
+  notes: ['같은 요일에 열리는 강좌는 한 강좌만 신청할 수 있으며, 정원이 차면 신청이 마감됩니다.', '기초반·공무원반 등 일부 강좌는 담당 선생님이 수강 학생을 지정합니다.', '신청 인원이 적은 강좌는 폐강될 수 있으며, 이 경우 다른 강좌를 다시 신청할 수 있습니다.', '수강을 신청한 학생은 끝까지 성실히 출석해야 하며, 결석 시에는 사전에 담당 선생님께 알려 주시기 바랍니다.'],
+  issued: '', principal: '경북여자상업고등학교장', dept: '기본학력방과후부', tel: '053-235-9338'
+};
+function letterCfg() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(`as_letter_${S.term.id}`) || '{}'); } catch (e) { saved = {}; }
+  return { ...LETTER_DEFAULT, ...saved };
+}
 function letterHtml(qr) {
+  const L = letterCfg(), nl = (t) => esc(t).replace(/\n/g, '<br>');
   const f = (d) => (d ? d.replace(/-/g, '.') : '');
   const dayPart = (d) => { const [y, m, dd] = d.split('-').map(Number); return `${y}. ${m}. ${dd}.(${'일월화수목금토'[new Date(y, m - 1, dd).getDay()]})`; };
   const open = S.term.course_open_from && S.term.course_open_to ? `${dayPart(S.term.course_open_from)} ~ ${dayPart(S.term.course_open_to)}` : '별도 안내';
-  const today = new Date(), issued = `${today.getFullYear()}. ${today.getMonth() + 1}. ${today.getDate()}.`;
+  const today = new Date(), issued = L.issued ? f(L.issued) : `${today.getFullYear()}. ${today.getMonth() + 1}. ${today.getDate()}.`;
   const cs = S.courses.filter((c) => c.status !== 'cancelled')
     .sort((x, y) => (typeOf(x.type_code).sort ?? 0) - (typeOf(y.type_code).sort ?? 0) || x.title.localeCompare(y.title, 'ko'));
   const grades = [...new Set(cs.flatMap((c) => c.grades || []))].sort((x, y) => x - y);
@@ -1431,9 +1444,9 @@ function letterHtml(qr) {
     <div style="text-align:center;font-size:8.5pt;color:#444">“70년의 발자취, 미래로의 도약”</div>
     <div style="border-bottom:3px double #000;margin:2pt 0 3pt;padding-bottom:2pt;text-align:center;font-size:20pt;font-weight:bold;letter-spacing:12pt">가 정 통 신 문</div>
     <div style="text-align:center;font-size:9.5pt;margin-bottom:3pt">&lt;<span style="background:#fff3a0">${esc(S.term.title)}</span> 운영 및 수강신청 안내&gt;</div>
-    <div style="display:flex;justify-content:space-between;font-size:8.5pt;border-bottom:1px solid #000;padding-bottom:2pt"><span>담당부서: 기본학력방과후부</span><span>전화번호: 053-235-9338</span></div>
+    <div style="display:flex;justify-content:space-between;font-size:8.5pt;border-bottom:1px solid #000;padding-bottom:2pt"><span>담당부서: ${esc(L.dept)}</span><span>전화번호: ${esc(L.tel)}</span></div>
     <div style="text-align:center;font-size:14pt;font-weight:bold;margin:6pt 0 4pt">${esc(S.term.title)} 운영 안내</div>
-    <p style="margin:0 0 4pt;font-size:9pt">학부모님, 안녕하십니까?<br>늘 본교 교육활동에 보내 주시는 관심과 협조에 깊이 감사드립니다. 본교에서는 학생들의 기초학력 향상과 자격증 취득, 취업 역량 강화를 위하여 아래와 같이 방과후학교를 운영하고자 합니다. 자녀가 희망하는 강좌를 신청하여 성실히 참여할 수 있도록 가정에서도 많은 관심과 격려를 부탁드립니다.</p>
+    <p style="margin:0 0 4pt;font-size:9pt">${nl(L.greet)}</p>
     ${sec('1. 운영 개요')}
     <table style="width:100%;border-collapse:collapse;font-size:9pt">
       <tr><th style="${th};width:20%">운영 기간</th><td style="${td}">${esc(f(S.term.start_date))} ~ ${esc(f(S.term.end_date))}</td></tr>
@@ -1454,18 +1467,42 @@ function letterHtml(qr) {
       <div style="text-align:center;font-size:7.5pt;width:90pt">${qr ? `<img src="${qr}" style="width:86pt;height:86pt" alt="QR">` : ''}<br>방과후학교 누리집</div>
     </div>
     ${sec('4. 유의 사항')}
-    <ul style="margin:0;padding-left:14pt;font-size:9pt">
-      <li>같은 요일에 열리는 강좌는 한 강좌만 신청할 수 있으며, 정원이 차면 신청이 마감됩니다.</li>
-      <li>기초반·공무원반 등 일부 강좌는 담당 선생님이 수강 학생을 지정합니다.</li>
-      <li>신청 인원이 적은 강좌는 폐강될 수 있으며, 이 경우 다른 강좌를 다시 신청할 수 있습니다.</li>
-      <li>수강을 신청한 학생은 끝까지 성실히 출석해야 하며, 결석 시에는 사전에 담당 선생님께 알려 주시기 바랍니다.</li></ul>
-    <p style="text-align:right;margin:6pt 0 2pt;font-size:10pt">${issued}</p>
-    <div style="text-align:center;font-size:17pt;font-weight:bold;letter-spacing:4pt;margin-bottom:4pt">경북여자상업고등학교장</div>
+    <ul style="margin:0;padding-left:14pt;font-size:9pt">${L.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
+    <p style="text-align:right;margin:6pt 0 2pt;font-size:10pt">${esc(issued)}</p>
+    <div style="text-align:center;font-size:17pt;font-weight:bold;letter-spacing:4pt;margin-bottom:4pt">${esc(L.principal)}</div>
     <div style="border-top:1px dashed #000;margin:4pt 0 6pt;text-align:center;font-size:8pt">✂ 절취선</div>
     <div style="text-align:center;font-size:11pt;font-weight:bold;margin-bottom:3pt"><span style="background:#fff3a0">${esc(S.term.title)}</span> 참가 동의서</div>
     <p style="margin:0 0 6pt;font-size:9pt">본인은 위 안내 내용을 확인하였으며, 자녀가 방과후학교에 참가하는 것에 동의합니다.</p>
     <p style="margin:0;font-size:9.5pt;display:flex;justify-content:space-between"><span>(&nbsp;&nbsp;&nbsp;)학년 (&nbsp;&nbsp;&nbsp;)반 (&nbsp;&nbsp;&nbsp;)번 &nbsp;&nbsp; 학생: ____________________</span><span>보호자: ____________________ (서명 또는 인)</span></p>
   </section>`;
+}
+// 가정통신문 탭: 미리보기, 수정, PDF 저장, 출력
+let letterQrCache = '';
+async function letterPreviewReady() {
+  if (!letterQrCache) letterQrCache = await letterQr().catch(() => '');
+  const box = document.getElementById('letterPreview');
+  if (box) box.innerHTML = letterHtml(letterQrCache);
+}
+function letterView() {
+  if (!S.courses.some((c) => c.status !== 'cancelled')) return '<div class="card"><h2>가정통신문</h2><p>개설된 강좌가 없습니다.</p></div>';
+  setTimeout(letterPreviewReady, 0);
+  return `<div class="card"><h2>가정통신문</h2>
+    <p class="sub">현재 개설된 강좌(폐강 제외)가 자동으로 들어갑니다. [수정]에서 인사말, 유의 사항, 발행일, 교장 이름을 바꿀 수 있습니다.</p>
+    <div class="mt"><button class="pri" data-a="letterPdf">PDF 저장</button> <button data-a="letterPrint">출력</button> <button data-a="letterEdit">수정</button></div>
+    <div id="letterPreview" class="letter-preview mt">불러오는 중…</div></div>`;
+}
+function letterEditForm() {
+  const L = letterCfg();
+  return `<h2>가정통신문 수정</h2>
+    <p class="sub">이 브라우저에만 저장됩니다. 비워 두면 기본 문구가 쓰입니다.</p>
+    <form data-f="letterSave">
+      <label>인사말</label><textarea name="greet" rows="5" style="width:100%">${esc(L.greet)}</textarea>
+      <label>유의 사항 (한 줄에 한 개)</label><textarea name="notes" rows="5" style="width:100%">${esc(L.notes.join('\n'))}</textarea>
+      <div class="row"><div><label>발행일</label><input name="issued" type="date" value="${esc(L.issued)}"></div>
+        <div><label>교장 이름 표시</label><input name="principal" value="${esc(L.principal)}"></div></div>
+      <div class="row"><div><label>담당부서</label><input name="dept" value="${esc(L.dept)}"></div>
+        <div><label>전화번호</label><input name="tel" value="${esc(L.tel)}"></div></div>
+      <p><button class="pri">저장</button> <button type="button" data-a="letterReset">기본 문구로 되돌리기</button></p></form>`;
 }
 function planHtml(c) {
   const t = typeOf(c.type_code), h = c.hours ?? hoursOf(c.period), n = c.dates.length;
@@ -1913,6 +1950,8 @@ const A = {
   posterPdf: (el) => run(async () => { const key = el.dataset.v, [g, c] = key.split('-'); await savePdf(posterHtml(key, await qrDataUrl(siteUrl())), `수강현황_${g}학년${c}반_${S.term.title}.pdf`); }),
   posterPrint: (el) => run(async () => { doPrint(posterHtml(el.dataset.v, await qrDataUrl(siteUrl()))); }),
   printPlan: (el) => doPrint(planHtml(courseById(+el.dataset.id))),
+  letterEdit: () => openModal(letterEditForm()),
+  letterReset: () => { localStorage.removeItem(`as_letter_${S.term.id}`); closeModal(); render(); toast('기본 문구로 되돌렸습니다.'); },
   letterPdf: async () => { if (!S.courses.some((c) => c.status !== 'cancelled')) return toast('개설된 강좌가 없습니다.', true); const qr = await letterQr().catch(() => ''); savePdf(letterHtml(qr), `가정통신문_${S.term.title}.pdf`); },
   letterPrint: async () => { if (!S.courses.some((c) => c.status !== 'cancelled')) return toast('개설된 강좌가 없습니다.', true); const qr = await letterQr().catch(() => ''); doPrint(letterHtml(qr)); },
   printPlans: () => { const cs = S.courses.filter((c) => c.status !== 'cancelled'); if (!cs.length) return toast('인쇄할 강좌가 없습니다.', true); doPrint(cs.map(planHtml).join('')); },
@@ -1948,6 +1987,15 @@ const A = {
 };
 
 const F = {
+  letterSave: (fd) => {
+    const lines = (fd.get('notes') || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+    const cfg = { greet: (fd.get('greet') || '').trim() || LETTER_DEFAULT.greet, notes: lines.length ? lines : LETTER_DEFAULT.notes,
+      issued: fd.get('issued') || '', principal: (fd.get('principal') || '').trim() || LETTER_DEFAULT.principal,
+      dept: (fd.get('dept') || '').trim() || LETTER_DEFAULT.dept, tel: (fd.get('tel') || '').trim() || LETTER_DEFAULT.tel };
+    localStorage.setItem(`as_letter_${S.term.id}`, JSON.stringify(cfg));
+    letterQrCache = letterQrCache || '';
+    closeModal(); render(); toast('가정통신문 설정을 저장했습니다.');
+  },
   budSweep: (fd) => run(async () => { budSweepName = fd.get('plan_name'); budEdit = null; await api('as_budget_sweep_save', { p_row: { id: fd.get('id') || null, year: curBudYear(), plan_name: fd.get('plan_name'), kind: fd.get('kind'), label: fd.get('label'), days: fd.get('days') || 0, hours: fd.get('hours') || 0, count: fd.get('count') || 0, unit_amount: unMoney(fd.get('unit_amount')) || 0, note: fd.get('note') || '' } }); BUD = null; render(); }, '추가되었습니다.'),
   budPlan: (fd) => run(async () => { await api('as_budget_save_plan', { p_plan: { id: fd.get('id') || null, year: curBudYear(), name: fd.get('name'), plan_date: fd.get('plan_date') || null, allocated: unMoney(fd.get('allocated')), note: fd.get('note') || '' } }); budEdit = null; BUD = null; render(); }, '저장되었습니다.'),
   budExec: (fd) => run(async () => { await api('as_budget_save_exec', { p_exec: { id: fd.get('id') || null, plan_id: fd.get('plan_id'), detail: fd.get('detail'), exec_date: fd.get('exec_date') || null, amount: unMoney(fd.get('amount')), note: fd.get('note') || '' } }); budEdit = null; BUD = null; render(); }, '저장되었습니다.'),
