@@ -1130,7 +1130,7 @@ function allCoursesView() {
       ${adm ? ' · 정원 조정은 [수정]에서 합니다.' : ''}</p>
     <div class="scroll"><table><thead><tr><th>유형</th><th>강좌명</th><th>교사</th><th>강의실</th><th>학년</th><th>인원</th><th>계획서</th><th>상태</th><th></th></tr></thead>
     <tbody>${rows || '<tr><td colspan="9">개설된 강좌가 없습니다.</td></tr>'}</tbody></table></div>
-    <div class="mt"><button data-a="csvCourses">강좌 현황 CSV 내려받기</button> <button data-a="printPlans">강의계획서 전체 인쇄</button></div></div>`;
+    <div class="mt"><button data-a="csvCourses">강좌 현황 CSV 내려받기</button> <button data-a="printPlans">강의계획서 전체 인쇄</button> <button data-a="letterPdf">가정통신문 PDF 저장</button> <button data-a="letterPrint">가정통신문 인쇄</button></div></div>`;
 }
 function classList() {
   const set = new Map();
@@ -1386,6 +1386,36 @@ async function saveAtt(courseId, items) {       // 화면을 먼저 바꾸고 �
 // 아직 채우지 않은 항목이 있는 강좌인지 (임시 저장 상태)
 const incomplete = (c) => !c.room || !c.period || !c.target || !c.level || !c.textbook || !c.goals || !c.dates.length || c.dates.some((d) => !c.contents[d]);
 const planDone = (c) => c.dates.filter((d) => c.contents[d]).length;
+// 가정통신문: 현재 개설된 강좌(폐강 제외)를 유형별로 묶어 A4 한 장짜리 안내문을 만듭니다.
+function letterHtml() {
+  const f = (d) => (d ? d.replace(/-/g, '.') : '');
+  const dayPart = (d) => { const [y, m, dd] = d.split('-').map(Number); return `${m}. ${dd}.(${'일월화수목금토'[new Date(y, m - 1, dd).getDay()]})`; };
+  const open = S.term.course_open_from && S.term.course_open_to ? `${dayPart(S.term.course_open_from)} ~ ${dayPart(S.term.course_open_to)}` : '별도 안내';
+  const cs = S.courses.filter((c) => c.status !== 'cancelled')
+    .sort((a, b) => (typeOf(a.type_code).sort ?? 0) - (typeOf(b.type_code).sort ?? 0) || a.title.localeCompare(b.title, 'ko'));
+  const rows = cs.map((c) => `<tr><td style="text-align:center">${esc(typeOf(c.type_code).name)}</td><td>${esc(c.title)}</td>
+      <td style="text-align:center">${(c.grades || []).join(',')}</td><td>${esc(daysText(c))}${c.period ? ' ' + esc(c.period) : ''}</td>
+      <td>${esc(c.room || '')}</td><td style="text-align:center">${esc(teamLabel(c))}</td></tr>`).join('');
+  return `<section class="sheet lt" data-orient="portrait" style="font-family:'Malgun Gothic',sans-serif;font-size:10pt;padding:14mm">
+    <div style="text-align:center;font-size:9pt;color:#444">“70년의 발자취, 미래로의 도약”</div>
+    <h2 style="text-align:center;font-size:17pt;letter-spacing:5pt;border-bottom:3px double #000;margin:6pt 0 4pt;padding-bottom:4pt">가 정 통 신 문</h2>
+    <div style="text-align:center;font-size:11.5pt;font-weight:bold;margin:2pt 0 8pt">&lt;${esc(S.term.title)} 개설 강좌 안내&gt;</div>
+    <p>학부모님, 안녕하십니까? 본교에서는 학생들의 기초학력 향상과 자격증 취득을 위하여 아래와 같이 방과후학교를 운영합니다. 가정에서도 많은 관심과 격려를 부탁드립니다.</p>
+    <table style="width:100%;border-collapse:collapse;margin:6pt 0" >
+      <tr><th style="width:26%;border:1px solid #000;background:#f2f2f2;padding:3pt">운영 기간</th><td style="border:1px solid #000;padding:3pt">${esc(f(S.term.start_date))} ~ ${esc(f(S.term.end_date))}</td></tr>
+      <tr><th style="border:1px solid #000;background:#f2f2f2;padding:3pt">수강신청 기간</th><td style="border:1px solid #000;padding:3pt">${esc(open)} (방과후학교 누리집에서 학생이 직접 신청)</td></tr>
+      <tr><th style="border:1px solid #000;background:#f2f2f2;padding:3pt">수강료</th><td style="border:1px solid #000;padding:3pt">무료 (교재비는 강좌별로 별도 안내)</td></tr></table>
+    <div style="font-weight:bold;margin:8pt 0 3pt">1. 개설 강좌 (${cs.length}개)</div>
+    <table style="width:100%;border-collapse:collapse;font-size:9pt">
+      <thead><tr>${['구분', '강좌명', '학년', '요일·교시', '장소', '지도교사'].map((h) => `<th style="border:1px solid #000;background:#f2f2f2;padding:3pt">${h}</th>`).join('')}</tr></thead>
+      <tbody>${rows || '<tr><td colspan="6" style="text-align:center;border:1px solid #000">개설된 강좌가 없습니다.</td></tr>'}</tbody></table>
+    <div style="font-weight:bold;margin:8pt 0 3pt">2. 수강신청 방법</div>
+    <ol style="margin:0;padding-left:16pt;font-size:9pt"><li>방과후학교 누리집(knuekim91.github.io/afterschool)에 접속합니다.</li><li>[학생]을 선택하고 학년·반·번호·이름과 비밀번호로 로그인합니다.</li><li>방과후학교를 선택하고 [강의계획서]를 확인한 뒤 원하는 강좌를 [신청]합니다.</li></ol>
+    <div style="font-weight:bold;margin:8pt 0 3pt">3. 유의 사항</div>
+    <ol style="margin:0;padding-left:16pt;font-size:9pt"><li>정원이 차면 신청이 마감되며, 신청 인원이 적은 강좌는 폐강될 수 있습니다.</li><li>기초반 등 일부 강좌는 담당 선생님이 수강 학생을 지정합니다.</li><li>수강을 신청한 학생은 성실히 출석해야 하며, 결석 시 담당 선생님께 미리 알려 주시기 바랍니다.</li></ol>
+    <p style="text-align:right;margin-top:10pt">${esc(f(new Date().toISOString().slice(0, 10)))}<br>경북여자상업고등학교장</p>
+  </section>`;
+}
 function planHtml(c) {
   const t = typeOf(c.type_code), h = c.hours ?? hoursOf(c.period), n = c.dates.length;
   const year = (S.term.start_date || c.dates[0] || String(new Date().getFullYear())).slice(0, 4);
@@ -1832,6 +1862,8 @@ const A = {
   posterPdf: (el) => run(async () => { const key = el.dataset.v, [g, c] = key.split('-'); await savePdf(posterHtml(key, await qrDataUrl(siteUrl())), `수강현황_${g}학년${c}반_${S.term.title}.pdf`); }),
   posterPrint: (el) => run(async () => { doPrint(posterHtml(el.dataset.v, await qrDataUrl(siteUrl()))); }),
   printPlan: (el) => doPrint(planHtml(courseById(+el.dataset.id))),
+  letterPdf: () => { if (!S.courses.some((c) => c.status !== 'cancelled')) return toast('개설된 강좌가 없습니다.', true); savePdf(letterHtml(), `가정통신문_${S.term.title}.pdf`); },
+  letterPrint: () => { if (!S.courses.some((c) => c.status !== 'cancelled')) return toast('개설된 강좌가 없습니다.', true); doPrint(letterHtml()); },
   printPlans: () => { const cs = S.courses.filter((c) => c.status !== 'cancelled'); if (!cs.length) return toast('인쇄할 강좌가 없습니다.', true); doPrint(cs.map(planHtml).join('')); },
   datesReset: () => fillDates(null, $('#modal [name=type_code]').value, null, null, true),
   detail: (el) => { view.detailId = +el.dataset.id; view.addCls = ''; view.dateSel = ''; openModal(detailView(courseById(view.detailId))); },
