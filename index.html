@@ -1640,13 +1640,12 @@ function courseForm(c) {
 // 팀티칭 보조 함수
 const courseSlots = (c) => ((S && S.slots) || []).filter((x) => c && x.course_id === c.id).sort((a, b) => a.seq - b.seq);
 const teamLabel = (c) => { const sl = courseSlots(c); return sl.length ? sl.map((x) => `${x.subject} ${x.teacher_name}`).join(', ') : c.teacher_name; };
-const PERIOD_TIME = { '1·2': '08:40~10:30', '3·4': '10:40~12:30', '8': '16:40~17:30', '8·9': '16:40~18:30' };   // 기준표를 저장하기 전 기본값
 const periodSet = (t) => new Set((String(t || '').split('교시')[0].match(/\d+/g) || []).map(Number));
 const periodTimeOf = (n) => (S && S.term && S.term.period_times && S.term.period_times[n]) || '';   // 일정·설정의 교시별 시간 기준표 "08:40~09:25"
 function periodSlotText(nums) {                 // [1,2] → "1·2교시 (08:40~10:30)" (첫 교시 시작 ~ 마지막 교시 끝)
   const a = [...nums].sort((x, y) => x - y); if (!a.length) return '';
   const key = a.join('·'), st = a.map(periodTimeOf);
-  const tm = st.every(Boolean) ? `${st[0].split('~')[0]}~${st[st.length - 1].split('~')[1]}` : (PERIOD_TIME[key] || '');
+  const tm = st.every(Boolean) ? `${st[0].split('~')[0]}~${st[st.length - 1].split('~')[1]}` : '';   // 시간은 일정·설정의 기준표에서만 가져옴
   return `${key}교시${tm ? ` (${tm})` : ''}`;
 }
 function teamRow(i, s, n) {
