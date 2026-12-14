@@ -305,12 +305,14 @@
   @media print {
     @page { size:A4 landscape; margin:10mm; }
     @page plan { size:A4 portrait; margin:14mm; }
+    @page lt { size:A4 portrait; margin:10mm; }
     body { background:#fff; }
     body > *:not(#print) { display:none !important; }
     #print { display:block; }
     .sheet { page-break-after:always; }
     .sheet:last-child { page-break-after:auto; }
     .sheet.plan { page:plan; }
+    .sheet.lt { page:lt; }
   }
 </style>
 </head>
