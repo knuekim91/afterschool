@@ -1600,7 +1600,7 @@ const teamLabel = (c) => { const sl = courseSlots(c); return sl.length ? sl.map(
 const PERIOD_TIME = { '1·2': '08:40~10:30', '3·4': '10:40~12:30', '8': '16:40~17:30', '8·9': '16:40~18:30' };   // 기준표를 저장하기 전 기본값
 const periodSet = (t) => new Set((String(t || '').split('교시')[0].match(/\d+/g) || []).map(Number));
 const periodTimeOf = (n) => (S && S.term && S.term.period_times && S.term.period_times[n]) || '';   // 일정·설정의 교시별 시간 기준표 "08:40~09:25"
-function periodText(nums) {                 // [1,2] → "1·2교시 (08:40~10:30)" (첫 교시 시작 ~ 마지막 교시 끝)
+function periodSlotText(nums) {                 // [1,2] → "1·2교시 (08:40~10:30)" (첫 교시 시작 ~ 마지막 교시 끝)
   const a = [...nums].sort((x, y) => x - y); if (!a.length) return '';
   const key = a.join('·'), st = a.map(periodTimeOf);
   const tm = st.every(Boolean) ? `${st[0].split('~')[0]}~${st[st.length - 1].split('~')[1]}` : (PERIOD_TIME[key] || '');
@@ -2239,7 +2239,7 @@ document.addEventListener('change', (e) => {
     if (/^pdc\d+_\d$/.test(e.target.name)) {                 // 교시 체크 → 교시·시간 문자열 자동 채움
       const [, i, d] = e.target.name.match(/^pdc(\d+)_(\d)$/);
       const nums = [...fm.querySelectorAll(`[name=pdc${i}_${d}]:checked`)].map((x) => +x.value);
-      fm.querySelector(`[name=pd${i}_${d}]`).value = periodText(nums);
+      fm.querySelector(`[name=pd${i}_${d}]`).value = periodSlotText(nums);
     }
     if (/^sd\d$/.test(e.target.name)) {                       // 요일을 고르면 그 요일의 교시 버튼 표시
       const row = e.target.closest('[data-pdday]'); if (row) row.querySelector('.pdgrid').classList.toggle('hidden', !e.target.checked);
