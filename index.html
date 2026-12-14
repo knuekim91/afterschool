@@ -1701,7 +1701,7 @@ function clashes(f) {
     if (b.d === e.d && (!b.date || !e.date || b.date === e.date) && overlap(e.p, b.p)) out.push(`${nameOf(e.tid)} · ${DAY[e.d]}요일 ${[...e.p].join(',')}교시 ↔ 「${b.label}」`);
   }));
   mine.forEach((a, i) => mine.slice(i + 1).forEach((b) => {        // 같은 강좌 안: 강사가 달라도 같은 시간이면 겹침
-    if (a.d === b.d && (!a.date || !b.date || a.date === b.date) && a.who !== b.who && overlap(a.p, b.p)) out.push(`${DAY[a.d]}요일 ${[...a.p].filter((n) => b.p.has(n)).join(',')}교시: 「${a.who}」(${nameOf(a.tid)})과 「${b.who}」(${nameOf(b.tid)}) 시간이 겹칩니다`);
+    if (a.d === b.d && (!a.date || !b.date || a.date === b.date) && a.who !== b.who && overlap(a.p, b.p)) out.push(`${a.date ? a.date.slice(5).replace('-', '/') + ' ' : ''}${DAY[a.d]}요일: 「${a.who}」(${nameOf(a.tid)}) ${[...a.p].join('·')}교시 ↔ 「${b.who}」(${nameOf(b.tid)}) ${[...b.p].join('·')}교시 — 겹치는 번호 ${[...a.p].filter((n) => b.p.has(n)).join('·') || '없음'}`);
   }));
   return [...new Set(out)];
 }
