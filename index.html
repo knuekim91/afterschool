@@ -415,6 +415,7 @@ function currentTerm(terms) {
 async function refresh() {
   PAY = null;   // 수당 지급표는 강좌·시간표가 바뀔 수 있으니 다시 불러옴
   S = await api('as_get_state', { p_term: termId });
+  S.slots = termId ? await api('as_get_course_slots', { p_term: termId }).catch(() => []) : [];   // 팀티칭 강사별 과목·요일·교시
   if (termId && !S.term) setTerm(null);
   normState(S);
   R = S.me.role === 'teacher' && S.term ? await api('as_get_roster', { p_term: termId }) : null;
@@ -1305,7 +1306,7 @@ function attendanceHtml(c) {
   return chunks.map((ds, i) => {
     const cols = ds.concat(Array(PER - ds.length).fill(null));      // 수업일이 적어도 항상 20칸 → 칸 너비 일정
     return `<section class="sheet attp"><h2>${esc(c.title)} 출석부</h2>
-      <p>${esc(S.term.title)} · ${esc(t.name)}(${daysText(c)}${c.period ? ' ' + esc(c.period) : ''}) · 담당 ${esc(c.teacher_name)} · ${esc(c.room)} · ${periodText()} · ${i + 1}/${chunks.length}쪽</p>
+      <p>${esc(S.term.title)} · ${esc(t.name)}(${daysText(c)}${c.period ? ' ' + esc(c.period) : ''}) · 담당 ${esc(teamLabel(c))} · ${esc(c.room)} · ${periodText()} · ${i + 1}/${chunks.length}쪽</p>
       <table><colgroup><col style="width:4.5%"><col style="width:7.5%"><col style="width:12%">${cols.map(() => `<col style="width:${76 / PER}%">`).join('')}</colgroup>
         <thead><tr><th>연번</th><th>학번</th><th>이름</th>${cols.map((x) => `<th>${x ? md(x[0]) + '<br>' + dow(x[0]) + (ns > 1 ? x[1] : '') + (x[2] === 'x' ? '<br>결강' : x[2] === 'm' ? '<br>보강' : '') : '&nbsp;'}</th>`).join('')}</tr></thead>
       <tbody>${ros.map((s, k) => `<tr><td>${k + 1}</td><td>${hakbun(s)}</td><td class="nm">${esc(s.name)}</td>${cols.map((x) => { const m = !x ? '' : x[2] === 'x' ? '–' : (ATT.get(attKey(c.id, s.id, x[0], x[1])) || ''); return `<td class="cell${m.length >= 4 ? ' lg' : ''}">${esc(m)}</td>`; }).join('')}</tr>`).join('')}
@@ -1410,10 +1411,13 @@ function courseForm(c) {
   const isNew = !c;
   const t0 = S.types.find((t) => t.active !== false) || S.types[0];
   c = c || { type_code: t0.code, title: '', room: '', grades: [1, 2, 3], capacity: '', teacher_id: S.me.id, dates: null, days: t0.days, period: t0.period || '' };
+  const sl = courseSlots(c), team = sl.length > 0, tn = sl.length || 2;
   return `<h2>${isNew ? '강좌 개설' : '강좌 수정'}</h2>
     <div class="need"><b>모든 항목을 빠짐없이 입력해 주세요.</b> <span class="req">*</span> 표시는 필수이며, 날짜별 수업 내용까지 모두 적어야 [제출]됩니다.
       정원만 비워 둘 수 있습니다(비우면 인원 제한 없음). 아직 다 못 썼으면 <b>[임시 저장]</b>으로 저장해 두고 나중에 이어서 쓰세요.</div>
     <form data-f="course" novalidate><input type="hidden" name="id" value="${isNew ? '' : c.id}">
+      <div class="row"><div><label>구분</label><select name="kind" data-c="formKind"><option value="normal" ${team ? '' : 'selected'}>일반강좌</option><option value="team" ${team ? 'selected' : ''}>팀티칭 (강사 여러 명)</option></select></div>
+        <div id="teamNBox" class="${team ? '' : 'hidden'}"><label>강사 수 <span class="req">*</span></label><select name="team_n" data-c="formTeamN">${[2, 3, 4, 5].map((n) => `<option value="${n}" ${n === tn ? 'selected' : ''}>${n}명</option>`).join('')}</select></div></div>
       <div class="row"><div><label>강좌 유형 <span class="req">*</span></label><select name="type_code" data-c="formType">
           ${S.types.filter((t) => t.active !== false || t.code === c.type_code).map((t) => `<option value="${t.code}" ${t.code === c.type_code ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
         <div style="flex:2 1 220px"><label>강좌명 <span class="req">*</span></label><input name="title" value="${esc(c.title)}"></div></div>
@@ -1421,9 +1425,11 @@ function courseForm(c) {
         <div><label>정원 (비우면 제한 없음)</label><input name="capacity" type="number" min="1" value="${c.capacity ?? ''}"></div>
         ${isAdmin() ? `<div><label>담당 교사</label><select name="teacher_id">${S.teachers.map((t) => `<option value="${t.id}" ${t.id === c.teacher_id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>` : ''}</div>
       <div class="row"><div style="flex:2 1 260px"><label>입금 계좌번호 <span class="req">*</span> (강사 수당을 입금받을 계좌)</label><input name="pay_account" value="${esc(c.pay_account || '')}" placeholder="예: 농협 301-0000-0000-00 홍길동"></div></div>
-      <div class="row"><div><label>수업 요일 <span class="req">*</span> (이 강좌가 열리는 요일만 고르세요)</label>
+      <div id="normalBox" class="${team ? 'hidden' : ''}"><div class="row"><div><label>수업 요일 <span class="req">*</span> (이 강좌가 열리는 요일만 고르세요)</label>
           <div>${[1, 2, 3, 4, 5].map((d) => `<label style="display:inline-block;margin-right:12px;color:inherit;font-size:15px"><input type="checkbox" name="days" value="${d}" data-c="formDay" ${c.days.includes(d) ? 'checked' : ''}> ${DAY[d]}</label>`).join('')}</div></div>
-        <div><label>교시·시간 <span class="req">*</span></label><input name="period" value="${esc(c.period || '')}" placeholder="예: 8·9교시 (16:40~18:30)"></div></div>
+        <div><label>교시·시간 <span class="req">*</span></label><input name="period" value="${esc(c.period || '')}" placeholder="예: 8·9교시 (16:40~18:30)"></div></div></div>
+      <div id="teamBox" class="${team ? '' : 'hidden'}"><p class="sub">강사마다 과목·담당 교사·요일·교시를 따로 정하세요. 강사별 요일과 교시가 달라도 됩니다. 강좌의 수업 요일은 모든 강사 요일을 합친 것입니다.</p>
+        ${[0, 1, 2, 3, 4].map((i) => teamRow(i, sl[i], tn)).join('')}</div>
       <label>수강 학년 <span class="req">*</span></label>
       <div>${[1, 2, 3].map((g) => `<label style="display:inline-block;margin-right:14px;color:inherit;font-size:15px"><input type="checkbox" name="grades" value="${g}" ${c.grades.includes(g) ? 'checked' : ''}> ${g}학년</label>`).join('')}</div>
       <h3>강의계획서</h3>
@@ -1439,14 +1445,60 @@ function courseForm(c) {
       <div class="right mt"><button type="button" data-a="close">취소</button> <button name="draft" value="1">임시 저장</button> <button class="pri">제출 (저장)</button></div>
     </form>`;
 }
+// 팀티칭 보조 함수
+const courseSlots = (c) => ((S && S.slots) || []).filter((x) => c && x.course_id === c.id).sort((a, b) => a.seq - b.seq);
+const teamLabel = (c) => { const sl = courseSlots(c); return sl.length ? sl.map((x) => `${x.subject} ${x.teacher_name}`).join(', ') : c.teacher_name; };
+function teamRow(i, s, n) {
+  return `<div class="team-row${i >= n ? ' hidden' : ''}" style="border:1px solid #ddd;border-radius:10px;padding:8px 10px;margin:6px 0">
+    <div class="row"><div><label>${i + 1}번 과목 <span class="req">*</span></label><input name="ss${i}" value="${esc((s && s.subject) || '')}" placeholder="예: 국어"></div>
+      <div><label>담당 교사 <span class="req">*</span></label><select name="st${i}">${S.teachers.map((t) => `<option value="${t.id}" ${t.id === ((s && s.teacher_id) || S.me.id) ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
+      <div style="flex:2 1 240px"><label>교시·시간 <span class="req">*</span></label><input name="sp${i}" value="${esc((s && s.period) || '')}" placeholder="예: 1·2교시 (08:40~10:30)"></div></div>
+    <div><label>요일 <span class="req">*</span></label><div>${[1, 2, 3, 4, 5].map((d) => `<label style="display:inline-block;margin-right:12px;color:inherit;font-size:15px"><input type="checkbox" name="sd${i}" value="${d}" ${((s && s.days) || []).includes(d) ? 'checked' : ''}> ${DAY[d]}</label>`).join('')}</div></div></div>`;
+}
+const isTeam = (f) => f.querySelector('[name=kind]').value === 'team';
+const teamN = (f) => +f.querySelector('[name=team_n]').value || 2;
+function toggleTeam(f) {
+  const team = isTeam(f), n = teamN(f);
+  f.querySelector('#normalBox').classList.toggle('hidden', team);
+  f.querySelector('#teamBox').classList.toggle('hidden', !team);
+  f.querySelector('#teamNBox').classList.toggle('hidden', !team);
+  f.querySelectorAll('.team-row').forEach((r, i) => r.classList.toggle('hidden', i >= n));
+}
+function syncTeam(f) {                    // 강사별 요일 합계 → 강좌 수업 요일, 교시 안내 → 강좌 교시
+  const n = teamN(f), days = new Set(), periods = [];
+  for (let i = 0; i < n; i++) {
+    f.querySelectorAll(`[name=sd${i}]:checked`).forEach((x) => days.add(+x.value));
+    const p = f.querySelector(`[name=sp${i}]`).value.trim(); if (p) periods.push(p);
+  }
+  f.querySelectorAll('[name=days]').forEach((x) => { x.checked = days.has(+x.value); });
+  f.querySelector('[name=period]').value = [...new Set(periods)].join(' / ');
+}
+function teamSlots(f) {
+  const n = teamN(f), out = [];
+  for (let i = 0; i < n; i++) out.push({
+    subject: f.querySelector(`[name=ss${i}]`).value.trim(), teacher_id: +f.querySelector(`[name=st${i}]`).value || null,
+    days: [...f.querySelectorAll(`[name=sd${i}]:checked`)].map((x) => +x.value), period: f.querySelector(`[name=sp${i}]`).value.trim() });
+  return out;
+}
+
 // 강좌 개설 폼: 빠진 항목 찾기 → [{label, el}]
 function courseMissing(f) {
   const q = (sel) => f.querySelector(sel), miss = [], add = (label, el) => miss.push({ label, el });
   const txt = (name) => (q(`[name=${name}]`).value || '').trim();
   if (!txt('title')) add('강좌명', q('[name=title]'));
   if (!txt('room')) add('강의실', q('[name=room]'));
-  if (!f.querySelectorAll('[name=days]:checked').length) add('수업 요일', q('[name=days]').parentElement.parentElement);
-  if (!txt('period')) add('교시·시간', q('[name=period]'));
+  if (isTeam(f)) {
+    teamSlots(f).forEach((x, i) => {
+      const row = f.querySelectorAll('.team-row')[i];
+      if (!x.subject) add(`팀티칭 ${i + 1}번 과목명`, f.querySelector(`[name=ss${i}]`));
+      if (!x.teacher_id) add(`팀티칭 ${i + 1}번 담당 교사`, f.querySelector(`[name=st${i}]`));
+      if (!x.days.length) add(`팀티칭 ${i + 1}번 요일`, row);
+      if (!x.period) add(`팀티칭 ${i + 1}번 교시·시간`, f.querySelector(`[name=sp${i}]`));
+    });
+  } else {
+    if (!f.querySelectorAll('[name=days]:checked').length) add('수업 요일', q('[name=days]').parentElement.parentElement);
+    if (!txt('period')) add('교시·시간', q('[name=period]'));
+  }
   if (!f.querySelectorAll('[name=grades]:checked').length) add('수강 학년', q('[name=grades]').parentElement.parentElement);
   if (!txt('target')) add('대상', q('[name=target]'));
   if (!txt('level')) add('수준', q('[name=level]'));
@@ -1464,12 +1516,18 @@ function saveCourse(fd, draft) {
     const dates = [...document.querySelectorAll('#dateChips .chip.on')].map((b) => b.dataset.d);
     const all = readContents(), contents = {};
     dates.forEach((d) => { if (all[d]) contents[d] = all[d]; });
-    await api('as_save_course', { p_course: {
+    const f = document.querySelector('#modal form'), team = isTeam(f);
+    if (team) syncTeam(f);
+    const slots = team ? teamSlots(f) : [];
+    const days = team ? [...f.querySelectorAll('[name=days]:checked')].map((x) => +x.value) : fd.getAll('days').map(Number);
+    const period = team ? f.querySelector('[name=period]').value : (fd.get('period') || '');
+    const id = await api('as_save_course', { p_course: {
       target: fd.get('target') || '', level: fd.get('level') || '', textbook: fd.get('textbook') || '', goals: fd.get('goals') || '',
       hours: fd.get('hours') || null, contents,
       id: fd.get('id') || null, term_id: termId, type_code: fd.get('type_code'), title: fd.get('title'), room: fd.get('room') || '',
       capacity: fd.get('capacity') || null, teacher_id: fd.get('teacher_id') || null, pay_account: fd.get('pay_account') || '',
-      grades: fd.getAll('grades').map(Number), days: fd.getAll('days').map(Number), period: fd.get('period') || '', dates } });
+      grades: fd.getAll('grades').map(Number), days, period, dates } });
+    await api('as_save_course_slots', { p_course: id, p_slots: slots });
     closeModal(); await refresh();
   }, draft ? '임시 저장했습니다. 나머지 항목도 채워서 [제출]해 주세요.' : '제출(저장)되었습니다.');
 }
@@ -1888,6 +1946,12 @@ document.addEventListener('change', (e) => {
   if (e.target.dataset && e.target.dataset.hr) {
     const [g, c] = e.target.value ? e.target.value.split('-').map(Number) : [null, null];
     return run(async () => { await api('as_set_homeroom', { p_id: +e.target.dataset.hr, p_grade: g, p_class: c }); await refresh(); }, '담임 학급을 저장했습니다.');
+  }
+  const fm = e.target.form;
+  if (fm && fm.closest && fm.closest('#modal') && fm.querySelector('#teamBox')) {   // 팀티칭 폼
+    if (e.target.name === 'kind' || e.target.name === 'team_n') toggleTeam(fm);
+    if (isTeam(fm)) syncTeam(fm);
+    if (e.target.name === 'kind' || e.target.name === 'team_n' || /^s[dp]\d$/.test(e.target.name)) return fillDates(null, $('#modal [name=type_code]').value);
   }
   const k = e.target.dataset && e.target.dataset.c;
   if (!k) return;

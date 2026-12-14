@@ -1419,3 +1419,56 @@ begin
 end $$;
 
 notify pgrst, 'reload schema';
+
+-- 팀티칭: 한 강좌에 강사 여러 명(과목·담당 교사·요일·교시를 강사마다 따로)
+create table if not exists as_course_slots (
+  id         bigint generated always as identity primary key,
+  course_id  bigint not null references as_courses(id) on delete cascade,
+  seq        int    not null,
+  subject    text   not null,
+  teacher_id bigint not null references as_teachers(id),
+  days       int[]  not null,
+  period     text   not null default '',
+  unique (course_id, seq)
+);
+alter table as_course_slots enable row level security;
+
+-- 강좌의 강사 구성 저장 (개설한 교사 또는 관리자). 빈 배열이면 일반강좌로 되돌림, 아니면 2~5명
+create or replace function as_save_course_slots(p_token uuid, p_course bigint, p_slots json) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+declare a record; v_owner bigint; n int; x json;
+begin
+  select * into a from as_auth(p_token);
+  if a.o_role <> 'teacher' then raise exception '교사만 사용할 수 있습니다.'; end if;
+  select teacher_id into v_owner from as_courses where id = p_course;
+  if not found then raise exception '강좌를 찾을 수 없습니다.'; end if;
+  if not a.o_admin and v_owner <> a.o_uid then raise exception '본인이 개설한 강좌만 수정할 수 있습니다.'; end if;
+  n := coalesce(json_array_length(p_slots), 0);
+  if n = 1 or n > 5 then raise exception '팀티칭은 강사를 2명에서 5명까지 정할 수 있습니다.'; end if;
+  delete from as_course_slots where course_id = p_course;
+  for x in select * from json_array_elements(coalesce(p_slots, '[]'::json)) loop
+    if coalesce(trim(x->>'subject'), '') = '' then raise exception '팀티칭 과목명을 입력해 주세요.'; end if;
+    if not exists (select 1 from as_teachers where id = (x->>'teacher_id')::bigint) then raise exception '담당 교사를 골라 주세요.'; end if;
+    if x->'days' is null or json_array_length(x->'days') = 0 then raise exception '팀티칭 요일을 골라 주세요.'; end if;
+  end loop;
+  insert into as_course_slots (course_id, seq, subject, teacher_id, days, period)
+  select p_course, ord::int, trim(item->>'subject'), (item->>'teacher_id')::bigint,
+         array(select (json_array_elements_text(item->'days'))::int)::int[], coalesce(item->>'period', '')
+    from json_array_elements(coalesce(p_slots, '[]'::json)) with ordinality as t(item, ord);
+end $$;
+
+-- 학기 안 팀티칭 강좌의 강사 구성 조회 (로그인한 사용자)
+create or replace function as_get_course_slots(p_token uuid, p_term bigint) returns json
+language plpgsql security definer set search_path = public, extensions as $$
+declare v json;
+begin
+  perform * from as_auth(p_token);
+  select coalesce(json_agg(json_build_object('course_id', s.course_id, 'seq', s.seq, 'subject', s.subject,
+           'teacher_id', s.teacher_id, 'teacher_name', t.name, 'days', s.days, 'period', s.period) order by s.course_id, s.seq), '[]'::json)
+    into v
+    from as_course_slots s join as_courses c on c.id = s.course_id join as_teachers t on t.id = s.teacher_id
+   where c.term_id = p_term;
+  return v;
+end $$;
+
+notify pgrst, 'reload schema';
