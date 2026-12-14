@@ -1442,6 +1442,7 @@ function courseForm(c) {
       <div class="dlist" id="dateChips"></div>
       <div class="mt"><button type="button" class="small" data-a="datesReset">운영 기간·요일로 날짜 다시 채우기</button></div>
       <div id="missBox" class="missbox hidden"></div>
+      <div id="clashBox"></div>
       <div class="right mt"><button type="button" data-a="close">취소</button> <button name="draft" value="1">임시 저장</button> <button class="pri">제출 (저장)</button></div>
     </form>`;
 }
@@ -1498,6 +1499,44 @@ function teamSlots(f) {
   return out;
 }
 
+// 강사 시간 겹침 확인: 같은 학기 다른 강좌에서 같은 요일·교시에 수업이 있는지
+const periodNums = (t) => new Set((String(t || '').split('교시')[0].match(/\d+/g) || []).map(Number));
+function teacherBusy(tid, exclude) {
+  const out = [];
+  (S.courses || []).forEach((c) => {
+    if (c.id === exclude || c.status === 'cancelled' || c.teacher_id !== tid || courseSlots(c).length) return;
+    (c.days || []).forEach((d) => out.push({ d, p: periodNums(c.period), label: c.title }));
+  });
+  (S.slots || []).forEach((x) => {
+    if (x.course_id === exclude || x.teacher_id !== tid) return;
+    const label = (courseById(x.course_id) || {}).title || '팀티칭';
+    if (x.day_periods) Object.entries(x.day_periods).forEach(([d, p]) => out.push({ d: +d, p: periodNums(p), label }));
+    else (x.days || []).forEach((d) => out.push({ d, p: periodNums(x.period), label }));
+  });
+  return out;
+}
+function formEntries(f) {                // 이 폼의 강사별 요일·교시
+  if (isTeam(f)) return teamSlots(f).flatMap((x) => x.days.map((d) => ({ tid: x.teacher_id, d, p: periodNums(x.perday ? x.day_periods[d] : x.period), who: x.subject })));
+  const tf = f.querySelector('[name=teacher_id]'), tid = tf ? +tf.value : S.me.id, p = periodNums(f.querySelector('[name=period]').value);
+  return [...f.querySelectorAll('[name=days]:checked')].map((x) => ({ tid, d: +x.value, p, who: '이 강좌' }));
+}
+const overlap = (a, b) => [...a].some((n) => b.has(n));
+function clashes(f) {
+  const id = +f.querySelector('[name=id]').value || undefined, mine = formEntries(f), out = [];
+  const nameOf = (tid) => ((S.teachers.find((t) => t.id === tid) || {}).name) || '교사';
+  mine.forEach((e) => teacherBusy(e.tid, id).forEach((b) => {
+    if (b.d === e.d && overlap(e.p, b.p)) out.push(`${nameOf(e.tid)} · ${DAY[e.d]}요일 ${[...e.p].join(',')}교시 ↔ 「${b.label}」`);
+  }));
+  mine.forEach((a, i) => mine.slice(i + 1).forEach((b) => {        // 같은 강좌 안: 강사가 달라도 같은 시간이면 겹침
+    if (a.d === b.d && a.who !== b.who && overlap(a.p, b.p)) out.push(`${DAY[a.d]}요일 ${[...a.p].filter((n) => b.p.has(n)).join(',')}교시: 「${a.who}」(${nameOf(a.tid)})과 「${b.who}」(${nameOf(b.tid)}) 시간이 겹칩니다`);
+  }));
+  return [...new Set(out)];
+}
+function showClash(f) {
+  const box = f.querySelector('#clashBox'), list = clashes(f);
+  box.innerHTML = list.length ? `<div class="need" style="border-color:#c0392b"><b>⚠ 강사 수업 시간이 겹칩니다. 시간을 고치기 전에는 저장할 수 없습니다.</b><ul>${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
+}
+
 // 강좌 개설 폼: 빠진 항목 찾기 → [{label, el}]
 function courseMissing(f) {
   const q = (sel) => f.querySelector(sel), miss = [], add = (label, el) => miss.push({ label, el });
@@ -1531,6 +1570,8 @@ function courseMissing(f) {
   return miss;
 }
 function saveCourse(fd, draft) {
+  const cf = document.querySelector('#modal form'), cl = clashes(cf);
+  if (cl.length) { showClash(cf); toast('강사 수업 시간이 겹칩니다. 시간을 고쳐 주세요.', true); return; }
   return run(async () => {
     const dates = [...document.querySelectorAll('#dateChips .chip.on')].map((b) => b.dataset.d);
     const all = readContents(), contents = {};
@@ -1971,6 +2012,7 @@ document.addEventListener('change', (e) => {
     if (e.target.name === 'kind' || e.target.name === 'team_n') toggleTeam(fm);
     if (/^sm\d$/.test(e.target.name)) applySlotMode(e.target.closest('.team-row'));
     if (isTeam(fm)) syncTeam(fm);
+    showClash(fm);
     if (/^(kind|team_n|sm\d|sd\d|sp\d|pd\d+_\d)$/.test(e.target.name)) return fillDates(null, $('#modal [name=type_code]').value);
   }
   const k = e.target.dataset && e.target.dataset.c;
