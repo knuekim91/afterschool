@@ -1876,7 +1876,9 @@ function settingsView() {
       <div class="course-box"><label class="chk-big"><input type="checkbox" name="enroll_open" ${s.enroll_open ? 'checked' : ''}> 학생 수강신청 열기</label></div>
       <div class="course-box"><h3 style="margin-top:0">교시별 시간 기준표</h3>
         <p class="sub">여기서 정한 시간이 강좌 교시 칸에 자동으로 붙습니다. 연속된 교시(예: 1·2교시)는 첫 교시 시작 ~ 마지막 교시 끝으로 적힙니다. 비워 둔 교시는 시간 없이 교시만 적힙니다.</p>
-        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => { const [st, en] = (periodTimeOf(n) || '~').split('~'); return `<div style="display:flex;align-items:center;gap:8px;margin:4px 0"><span style="min-width:70px">${n}교시 :</span><input type="time" name="pt${n}s" value="${st || ''}"> ~ <input type="time" name="pt${n}e" value="${en || ''}"></div>`; }).join('')}
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => { const [st, en] = (periodTimeOf(n) || '~').split('~'); const [sh, sm] = (st || ':').split(':'), [eh, em] = (en || ':').split(':');
+          const box = (name, v) => `<input name="${name}" value="${v || ''}" inputmode="numeric" maxlength="2" placeholder="--" style="width:52px;text-align:center">`;
+          return `<div style="display:flex;align-items:center;gap:6px;margin:4px 0"><span style="min-width:70px">${n}교시 :</span>${box(`pt${n}sh`, sh)} 시 ${box(`pt${n}sm`, sm)} 분 ~ ${box(`pt${n}eh`, eh)} 시 ${box(`pt${n}em`, em)} 분</div>`; }).join('')}
         <div class="mt"><button type="button" class="small pri" data-a="periodSave">확정</button></div>
       </div>
       <button class="pri">저장</button>
@@ -1935,8 +1937,11 @@ const A = {
   termDel: () => { if (confirm(`'${S.term.title}'을(를) 삭제할까요?\n강좌가 하나도 없을 때만 삭제됩니다.`)) run(async () => { await api('as_delete_term', { p_id: termId }); setTerm(null); await refresh(); }, '삭제되었습니다.'); },
   periodSave: (el) => {
     const f = el.closest('form'), times = {};
+    const v = (name) => (f.querySelector(`[name=${name}]`).value || '').trim();
+    const hm = (h, m) => (h === '' && m === '') ? '' : (/^\d{1,2}$/.test(h) && /^\d{1,2}$/.test(m) && +h < 24 && +m < 60) ? `${String(+h).padStart(2, '0')}:${String(+m).padStart(2, '0')}` : null;
     for (let n = 1; n <= 9; n++) {
-      const st = f.querySelector(`[name=pt${n}s]`).value, en = f.querySelector(`[name=pt${n}e]`).value;
+      const st = hm(v(`pt${n}sh`), v(`pt${n}sm`)), en = hm(v(`pt${n}eh`), v(`pt${n}em`));
+      if (st === null || en === null) return toast(`${n}교시: 시·분은 숫자로 입력해 주세요. (시 0~23, 분 0~59)`, true);
       if (!st && !en) continue;
       if (!st || !en) return toast(`${n}교시는 시작·끝 시간을 모두 입력해 주세요.`, true);
       if (st >= en) return toast(`${n}교시: 끝 시간이 시작 시간보다 늦어야 합니다.`, true);
