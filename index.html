@@ -1563,6 +1563,7 @@ function courseForm(c) {
   return `<h2>${isNew ? '강좌 개설' : '강좌 수정'}</h2>
     <div class="need"><b>모든 항목을 빠짐없이 입력해 주세요.</b> <span class="req">*</span> 표시는 필수이며, 날짜별 수업 내용까지 모두 적어야 [제출]됩니다.
       정원만 비워 둘 수 있습니다(비우면 인원 제한 없음). 아직 다 못 썼으면 <b>[임시 저장]</b>으로 저장해 두고 나중에 이어서 쓰세요.</div>
+    <div id="clashBox"></div>
     <form data-f="course" novalidate><input type="hidden" name="id" value="${isNew ? '' : c.id}">
       <div class="row"><div><label>구분</label><select name="kind" data-c="formKind"><option value="normal" ${team ? '' : 'selected'}>일반강좌</option><option value="team" ${team ? 'selected' : ''}>팀티칭 (강사 여러 명)</option></select></div>
         <div id="teamNBox" class="${team ? '' : 'hidden'}"><label>강사 수 <span class="req">*</span></label><select name="team_n" data-c="formTeamN">${[2, 3, 4, 5].map((n) => `<option value="${n}" ${n === tn ? 'selected' : ''}>${n}명</option>`).join('')}</select></div></div>
@@ -1590,7 +1591,6 @@ function courseForm(c) {
       <div class="dlist" id="dateChips"></div>
       <div class="mt"><button type="button" class="small" data-a="datesReset">운영 기간·요일로 날짜 다시 채우기</button></div>
       <div id="missBox" class="missbox hidden"></div>
-      <div id="clashBox"></div>
       <div class="right mt"><button type="button" data-a="close">취소</button> <button name="draft" value="1">임시 저장</button> <button class="pri">제출 (저장)</button></div>
     </form>`;
 }
@@ -1749,7 +1749,7 @@ function courseMissing(f) {
 }
 function saveCourse(fd, draft) {
   const cf = document.querySelector('#modal form'), cl = clashes(cf);
-  if (cl.length) { showClash(cf); toast('강사 수업 시간이 겹칩니다. 시간을 고쳐 주세요.', true); return; }
+  if (cl.length) { showClash(cf); const box = cf.querySelector('#clashBox'); if (box) box.scrollIntoView({ behavior: 'smooth', block: 'center' }); toast(`시간 겹침: ${cl[0]}`, true); return; }
   return run(async () => {
     const dates = [...document.querySelectorAll('#dateChips .chip.on')].map((b) => b.dataset.d);
     const all = readContents(), contents = {};
