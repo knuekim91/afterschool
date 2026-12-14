@@ -1306,7 +1306,7 @@ function attendanceHtml(c) {
   for (let i = 0; i < Math.max(all.length, 1); i += PER) chunks.push(all.slice(i, i + PER));
   return chunks.map((ds, i) => {
     const cols = ds.concat(Array(PER - ds.length).fill(null));      // 수업일이 적어도 항상 20칸 → 칸 너비 일정
-    return `<section class="sheet attp"><h2>${esc(c.title)} 출석부</h2>
+    return `<section class="sheet attp"><h2>${esc(S.term.title)} ${esc(c.title)} 출석부</h2>
       <p>${esc(S.term.title)} · ${esc(t.name)}(${daysText(c)}${c.period ? ' ' + esc(c.period) : ''}) · 담당 ${esc(teamLabel(c))} · ${esc(c.room)} · ${periodText()} · ${i + 1}/${chunks.length}쪽</p>
       <table><colgroup><col style="width:4.5%"><col style="width:7.5%"><col style="width:12%">${cols.map(() => `<col style="width:${76 / PER}%">`).join('')}</colgroup>
         <thead><tr><th>연번</th><th>학번</th><th>이름</th>${cols.map((x) => `<th>${x ? md(x[0]) + '<br>' + dow(x[0]) + (ns > 1 ? x[1] : '') + (x[2] === 'x' ? '<br>결강' : x[2] === 'm' ? '<br>보강' : '') : '&nbsp;'}</th>`).join('')}</tr></thead>
