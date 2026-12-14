@@ -1590,7 +1590,7 @@ function gPdtRefresh(f) {                    // 강의 날짜별 교시 칸 (날
 function courseForm(c) {
   const isNew = !c;
   const t0 = S.types.find((t) => t.active !== false) || S.types[0];
-  c = c || { type_code: t0.code, title: '', room: '', grades: [1, 2, 3], capacity: '', teacher_id: S.me.id, dates: null, days: t0.days, period: t0.period || '' };
+  c = c || { type_code: t0.code, title: '', room: '', grades: [1, 2, 3], capacity: '', teacher_id: S.me.id, dates: null, days: t0.days, period: '' };
   const sl = courseSlots(c), team = sl.length > 0, tn = sl.length || 2;
   window.gPre = (c.date_periods) || {};
   return `<h2>${isNew ? '강좌 개설' : '강좌 수정'}</h2>
@@ -2320,7 +2320,7 @@ document.addEventListener('change', (e) => {
     const t = typeOf(e.target.value);
     document.querySelectorAll('#modal [name=days]').forEach((x) => { x.checked = t.days.includes(+x.value); });
     $('#modal [name=gsm]').value = 'common';
-    document.querySelectorAll('#modal [name=gpc]').forEach((x) => { x.checked = periodSet(t.period).has(+x.value); });
+    document.querySelectorAll('#modal [name=gpc]').forEach((x) => { x.checked = false; });   // 유형을 바꾸면 교시 체크는 모두 해제
     gShow(fm);
     return fillDates(null, t.code);
   }
