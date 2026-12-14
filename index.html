@@ -1597,6 +1597,13 @@ function courseForm(c) {
 // 팀티칭 보조 함수
 const courseSlots = (c) => ((S && S.slots) || []).filter((x) => c && x.course_id === c.id).sort((a, b) => a.seq - b.seq);
 const teamLabel = (c) => { const sl = courseSlots(c); return sl.length ? sl.map((x) => `${x.subject} ${x.teacher_name}`).join(', ') : c.teacher_name; };
+const PERIOD_TIME = { '1·2': '08:40~10:30', '3·4': '10:40~12:30', '8': '16:40~17:30', '8·9': '16:40~18:30' };
+const periodSet = (t) => new Set((String(t || '').split('교시')[0].match(/\d+/g) || []).map(Number));
+function periodText(nums) {                 // [1,2] → "1·2교시 (08:40~10:30)" (시간 기준표에 없으면 시간 없이)
+  const a = [...nums].sort((x, y) => x - y); if (!a.length) return '';
+  const key = a.join('·'), tm = PERIOD_TIME[key];
+  return `${key}교시${tm ? ` (${tm})` : ''}`;
+}
 function teamRow(i, s, n) {
   const dp = (s && s.day_periods) || {}, dpd = (s && s.date_periods) || {};
   const mode = Object.keys(dpd).length ? 'perdate' : Object.keys(dp).length ? 'perday' : 'common';
@@ -1610,8 +1617,9 @@ function teamRow(i, s, n) {
     <div class="row"><div><label>교시 설정</label><select name="sm${i}"><option value="common" ${mode === 'common' ? 'selected' : ''}>모든 요일 같은 교시</option><option value="perday" ${mode === 'perday' ? 'selected' : ''}>요일별로 다른 교시</option><option value="perdate" ${mode === 'perdate' ? 'selected' : ''}>날짜별로 다른 교시 (2주 이상 운영)</option></select></div>
       <div class="common-only ${mode === 'common' ? '' : 'hidden'}" style="flex:2 1 240px"><label>교시·시간 <span class="req">*</span></label><input name="sp${i}" value="${esc((s && s.period) || '')}" placeholder="예: 1·2교시 (08:40~10:30)"></div></div>
     <div><label>요일 <span class="req">*</span> ${perday ? '' : ''}</label>
-      ${[1, 2, 3, 4, 5].map((d) => `<div style="display:flex;align-items:center;gap:10px;margin:3px 0"><label style="min-width:70px;color:inherit;font-size:15px"><input type="checkbox" name="sd${i}" value="${d}" ${on(d) ? 'checked' : ''}> ${DAY[d]}</label>
-        <input class="pd-only ${perday ? '' : 'hidden'}" name="pd${i}_${d}" value="${esc(dp[d] || '')}" placeholder="${DAY[d]}요일 교시·시간 (예: 1·2교시 (08:40~10:30))" style="flex:1"></div>`).join('')}</div>
+      ${[1, 2, 3, 4, 5].map((d) => { const sel = periodSet(dp[d]); return `<div data-pdday="${d}" style="display:flex;align-items:flex-start;gap:10px;margin:3px 0"><label style="min-width:70px;color:inherit;font-size:15px;padding-top:6px"><input type="checkbox" name="sd${i}" value="${d}" ${on(d) ? 'checked' : ''}> ${DAY[d]}</label>
+        <div class="pd-only ${perday ? '' : 'hidden'}" style="flex:1"><div class="pdgrid${on(d) ? '' : ' hidden'}" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<label style="display:inline-flex;align-items:center;gap:3px;border:1px solid #ccc;border-radius:8px;padding:2px 8px;margin:0;font-size:14px;cursor:pointer"><input type="checkbox" name="pdc${i}_${d}" value="${k}" ${sel.has(k) ? 'checked' : ''} style="width:auto;margin:0"> ${k}</label>`).join('')}</div>
+        <input name="pd${i}_${d}" value="${esc(dp[d] || '')}" placeholder="${DAY[d]}요일 교시·시간 (체크하면 자동으로 채워집니다)" style="width:100%"></div></div>`; }).join('')}</div>
       <div class="pdt-only ${mode === 'perdate' ? '' : 'hidden'}" style="margin-top:6px"><label>날짜별 교시·시간 <span class="req">*</span> <span class="sub">(수업 날짜는 위 「강의 날짜」에서 고릅니다)</span></label>
         <div class="pdt-box" data-i="${i}">${dateInputs || '<span class="sub">요일을 고르고 수업 날짜를 선택하면 날짜가 나타납니다.</span>'}</div></div></div>`;
 }
@@ -2210,6 +2218,14 @@ document.addEventListener('change', (e) => {
   if (fm && fm.closest && fm.closest('#modal') && fm.querySelector('#teamBox')) {   // 팀티칭 폼
     if (e.target.name === 'kind' || e.target.name === 'team_n') toggleTeam(fm);
     if (/^sm\d$/.test(e.target.name)) applySlotMode(e.target.closest('.team-row'));
+    if (/^pdc\d+_\d$/.test(e.target.name)) {                 // 교시 체크 → 교시·시간 문자열 자동 채움
+      const [, i, d] = e.target.name.match(/^pdc(\d+)_(\d)$/);
+      const nums = [...fm.querySelectorAll(`[name=pdc${i}_${d}]:checked`)].map((x) => +x.value);
+      fm.querySelector(`[name=pd${i}_${d}]`).value = periodText(nums);
+    }
+    if (/^sd\d$/.test(e.target.name)) {                       // 요일을 고르면 그 요일의 교시 버튼 표시
+      const row = e.target.closest('[data-pdday]'); if (row) row.querySelector('.pdgrid').classList.toggle('hidden', !e.target.checked);
+    }
     if (isTeam(fm)) syncTeam(fm);
     showClash(fm);
     if (/^(kind|team_n|sm\d|sd\d|sp\d|pd\d+_\d)$/.test(e.target.name)) { fillDates(null, $('#modal [name=type_code]').value); refreshPdt(fm); return; }
