@@ -664,8 +664,10 @@ begin
     join as_teachers t on t.id = s.teacher_id
     cross join lateral (
       select coalesce(sum(q.cnt), 0) as lessons,
-             coalesce(sum(q.cnt * case when s.day_periods is not null
+             coalesce(sum(q.cnt * case when nullif(s.day_periods ->> q.d::text, '') is not null
                                        then as_pay_hours(s.day_periods ->> q.d::text)
+                                       when (select count(*) from regexp_matches(split_part(coalesce(s.period, ''), '교시', 1), '[0-9]+', 'g')) = 1
+                                       then 1  -- 교시가 하나만 적힌 경우(예: 3교시) 1시간
                                        else (case when c.type_code in ('KA','KB') then 1 else 2 end) end), 0) as hours
         from (
           select d,
