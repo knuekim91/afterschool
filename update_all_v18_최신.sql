@@ -11,6 +11,8 @@ create table if not exists as_course_slots (
   unique (course_id, seq)
 );
 alter table as_course_slots enable row level security;
+alter table as_course_slots add column if not exists day_periods jsonb;     -- 요일별 교시 {"1":"1·2교시", ...} (없으면 공통 교시)
+alter table as_course_slots add column if not exists pay_account text not null default '';   -- 이 강사의 수당 입금 계좌
 
 -- 강좌의 강사 구성 저장 (개설한 교사 또는 관리자). 빈 배열이면 일반강좌로 되돌림, 아니면 2~5명
 create or replace function as_save_course_slots(p_token uuid, p_course bigint, p_slots json) returns void
@@ -30,9 +32,10 @@ begin
     if not exists (select 1 from as_teachers where id = (x->>'teacher_id')::bigint) then raise exception '담당 교사를 골라 주세요.'; end if;
     if x->'days' is null or json_array_length(x->'days') = 0 then raise exception '팀티칭 요일을 골라 주세요.'; end if;
   end loop;
-  insert into as_course_slots (course_id, seq, subject, teacher_id, days, period)
+  insert into as_course_slots (course_id, seq, subject, teacher_id, days, period, day_periods, pay_account)
   select p_course, ord::int, trim(item->>'subject'), (item->>'teacher_id')::bigint,
-         array(select (json_array_elements_text(item->'days'))::int)::int[], coalesce(item->>'period', '')
+         array(select (json_array_elements_text(item->'days'))::int)::int[], coalesce(item->>'period', ''),
+         (item->'day_periods')::jsonb, coalesce(item->>'pay_account', '')
     from json_array_elements(coalesce(p_slots, '[]'::json)) with ordinality as t(item, ord);
 end $$;
 
@@ -43,7 +46,8 @@ declare v json;
 begin
   perform * from as_auth(p_token);
   select coalesce(json_agg(json_build_object('course_id', s.course_id, 'seq', s.seq, 'subject', s.subject,
-           'teacher_id', s.teacher_id, 'teacher_name', t.name, 'days', s.days, 'period', s.period) order by s.course_id, s.seq), '[]'::json)
+           'teacher_id', s.teacher_id, 'teacher_name', t.name, 'days', s.days, 'period', s.period,
+           'day_periods', s.day_periods, 'pay_account', s.pay_account) order by s.course_id, s.seq), '[]'::json)
     into v
     from as_course_slots s join as_courses c on c.id = s.course_id join as_teachers t on t.id = s.teacher_id
    where c.term_id = p_term;

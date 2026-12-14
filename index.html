@@ -1424,7 +1424,7 @@ function courseForm(c) {
       <div class="row"><div><label>강의실 <span class="req">*</span></label><input name="room" value="${esc(c.room)}"></div>
         <div><label>정원 (비우면 제한 없음)</label><input name="capacity" type="number" min="1" value="${c.capacity ?? ''}"></div>
         ${isAdmin() ? `<div><label>담당 교사</label><select name="teacher_id">${S.teachers.map((t) => `<option value="${t.id}" ${t.id === c.teacher_id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>` : ''}</div>
-      <div class="row"><div style="flex:2 1 260px"><label>입금 계좌번호 <span class="req">*</span> (강사 수당을 입금받을 계좌)</label><input name="pay_account" value="${esc(c.pay_account || '')}" placeholder="예: 농협 301-0000-0000-00 홍길동"></div></div>
+      <div id="payBox" class="${team ? 'hidden' : ''}"><div class="row"><div style="flex:2 1 260px"><label>입금 계좌번호 <span class="req">*</span> (강사 수당을 입금받을 계좌)</label><input name="pay_account" value="${esc(c.pay_account || '')}" placeholder="예: 농협 301-0000-0000-00 홍길동"></div></div></div>
       <div id="normalBox" class="${team ? 'hidden' : ''}"><div class="row"><div><label>수업 요일 <span class="req">*</span> (이 강좌가 열리는 요일만 고르세요)</label>
           <div>${[1, 2, 3, 4, 5].map((d) => `<label style="display:inline-block;margin-right:12px;color:inherit;font-size:15px"><input type="checkbox" name="days" value="${d}" data-c="formDay" ${c.days.includes(d) ? 'checked' : ''}> ${DAY[d]}</label>`).join('')}</div></div>
         <div><label>교시·시간 <span class="req">*</span></label><input name="period" value="${esc(c.period || '')}" placeholder="예: 8·9교시 (16:40~18:30)"></div></div></div>
@@ -1449,11 +1449,22 @@ function courseForm(c) {
 const courseSlots = (c) => ((S && S.slots) || []).filter((x) => c && x.course_id === c.id).sort((a, b) => a.seq - b.seq);
 const teamLabel = (c) => { const sl = courseSlots(c); return sl.length ? sl.map((x) => `${x.subject} ${x.teacher_name}`).join(', ') : c.teacher_name; };
 function teamRow(i, s, n) {
+  const dp = (s && s.day_periods) || {}, perday = Object.keys(dp).length > 0;
+  const on = (d) => ((s && s.days) || []).includes(d);
   return `<div class="team-row${i >= n ? ' hidden' : ''}" style="border:1px solid #ddd;border-radius:10px;padding:8px 10px;margin:6px 0">
     <div class="row"><div><label>${i + 1}번 과목 <span class="req">*</span></label><input name="ss${i}" value="${esc((s && s.subject) || '')}" placeholder="예: 국어"></div>
       <div><label>담당 교사 <span class="req">*</span></label><select name="st${i}">${S.teachers.map((t) => `<option value="${t.id}" ${t.id === ((s && s.teacher_id) || S.me.id) ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
-      <div style="flex:2 1 240px"><label>교시·시간 <span class="req">*</span></label><input name="sp${i}" value="${esc((s && s.period) || '')}" placeholder="예: 1·2교시 (08:40~10:30)"></div></div>
-    <div><label>요일 <span class="req">*</span></label><div>${[1, 2, 3, 4, 5].map((d) => `<label style="display:inline-block;margin-right:12px;color:inherit;font-size:15px"><input type="checkbox" name="sd${i}" value="${d}" ${((s && s.days) || []).includes(d) ? 'checked' : ''}> ${DAY[d]}</label>`).join('')}</div></div></div>`;
+      <div style="flex:2 1 260px"><label>이 강사의 입금 계좌 <span class="req">*</span> <span class="sub">(수당 입금용)</span></label><input name="pa${i}" value="${esc((s && s.pay_account) || '')}" placeholder="예: 농협 301-0000-0000-00 홍길동"></div></div>
+    <div class="row"><div><label>교시 설정</label><select name="sm${i}"><option value="common" ${perday ? '' : 'selected'}>모든 요일 같은 교시</option><option value="perday" ${perday ? 'selected' : ''}>요일별로 다른 교시</option></select></div>
+      <div class="common-only ${perday ? 'hidden' : ''}" style="flex:2 1 240px"><label>교시·시간 <span class="req">*</span></label><input name="sp${i}" value="${esc((s && s.period) || '')}" placeholder="예: 1·2교시 (08:40~10:30)"></div></div>
+    <div><label>요일 <span class="req">*</span> ${perday ? '' : ''}</label>
+      ${[1, 2, 3, 4, 5].map((d) => `<div style="display:flex;align-items:center;gap:10px;margin:3px 0"><label style="min-width:70px;color:inherit;font-size:15px"><input type="checkbox" name="sd${i}" value="${d}" ${on(d) ? 'checked' : ''}> ${DAY[d]}</label>
+        <input class="pd-only ${perday ? '' : 'hidden'}" name="pd${i}_${d}" value="${esc(dp[d] || '')}" placeholder="${DAY[d]}요일 교시·시간 (예: 1·2교시 (08:40~10:30))" style="flex:1"></div>`).join('')}</div></div>`;
+}
+function applySlotMode(row) {
+  const perday = row.querySelector('select[name^=sm]').value === 'perday';
+  row.querySelectorAll('.pd-only').forEach((el) => el.classList.toggle('hidden', !perday));
+  row.querySelectorAll('.common-only').forEach((el) => el.classList.toggle('hidden', perday));
 }
 const isTeam = (f) => f.querySelector('[name=kind]').value === 'team';
 const teamN = (f) => +f.querySelector('[name=team_n]').value || 2;
@@ -1462,6 +1473,7 @@ function toggleTeam(f) {
   f.querySelector('#normalBox').classList.toggle('hidden', team);
   f.querySelector('#teamBox').classList.toggle('hidden', !team);
   f.querySelector('#teamNBox').classList.toggle('hidden', !team);
+  f.querySelector('#payBox').classList.toggle('hidden', team);
   f.querySelectorAll('.team-row').forEach((r, i) => r.classList.toggle('hidden', i >= n));
 }
 function syncTeam(f) {                    // 강사별 요일 합계 → 강좌 수업 요일, 교시 안내 → 강좌 교시
@@ -1475,9 +1487,14 @@ function syncTeam(f) {                    // 강사별 요일 합계 → 강좌 
 }
 function teamSlots(f) {
   const n = teamN(f), out = [];
-  for (let i = 0; i < n; i++) out.push({
-    subject: f.querySelector(`[name=ss${i}]`).value.trim(), teacher_id: +f.querySelector(`[name=st${i}]`).value || null,
-    days: [...f.querySelectorAll(`[name=sd${i}]:checked`)].map((x) => +x.value), period: f.querySelector(`[name=sp${i}]`).value.trim() });
+  for (let i = 0; i < n; i++) {
+    const perday = f.querySelector(`[name=sm${i}]`).value === 'perday';
+    const days = [...f.querySelectorAll(`[name=sd${i}]:checked`)].map((x) => +x.value);
+    const day_periods = perday ? Object.fromEntries(days.map((d) => [d, f.querySelector(`[name=pd${i}_${d}]`).value.trim()])) : null;
+    const period = perday ? days.map((d) => `${DAY[d]} ${day_periods[d]}`).join(', ') : f.querySelector(`[name=sp${i}]`).value.trim();
+    out.push({ subject: f.querySelector(`[name=ss${i}]`).value.trim(), teacher_id: +f.querySelector(`[name=st${i}]`).value || null,
+      days, period, day_periods, pay_account: f.querySelector(`[name=pa${i}]`).value.trim(), perday });
+  }
   return out;
 }
 
@@ -1493,7 +1510,9 @@ function courseMissing(f) {
       if (!x.subject) add(`팀티칭 ${i + 1}번 과목명`, f.querySelector(`[name=ss${i}]`));
       if (!x.teacher_id) add(`팀티칭 ${i + 1}번 담당 교사`, f.querySelector(`[name=st${i}]`));
       if (!x.days.length) add(`팀티칭 ${i + 1}번 요일`, row);
-      if (!x.period) add(`팀티칭 ${i + 1}번 교시·시간`, f.querySelector(`[name=sp${i}]`));
+      if (!x.perday && !x.period) add(`팀티칭 ${i + 1}번 교시·시간`, f.querySelector(`[name=sp${i}]`));
+      if (x.perday) x.days.forEach((d) => { if (!x.day_periods[d]) add(`팀티칭 ${i + 1}번 ${DAY[d]}요일 교시·시간`, f.querySelector(`[name=pd${i}_${d}]`)); });
+      if (!x.pay_account) add(`팀티칭 ${i + 1}번 입금 계좌`, f.querySelector(`[name=pa${i}]`));
     });
   } else {
     if (!f.querySelectorAll('[name=days]:checked').length) add('수업 요일', q('[name=days]').parentElement.parentElement);
@@ -1525,7 +1544,7 @@ function saveCourse(fd, draft) {
       target: fd.get('target') || '', level: fd.get('level') || '', textbook: fd.get('textbook') || '', goals: fd.get('goals') || '',
       hours: fd.get('hours') || null, contents,
       id: fd.get('id') || null, term_id: termId, type_code: fd.get('type_code'), title: fd.get('title'), room: fd.get('room') || '',
-      capacity: fd.get('capacity') || null, teacher_id: fd.get('teacher_id') || null, pay_account: fd.get('pay_account') || '',
+      capacity: fd.get('capacity') || null, teacher_id: fd.get('teacher_id') || null, pay_account: team ? (slots[0].pay_account || '') : (fd.get('pay_account') || ''),
       grades: fd.getAll('grades').map(Number), days, period, dates } });
     await api('as_save_course_slots', { p_course: id, p_slots: slots });
     closeModal(); await refresh();
@@ -1950,8 +1969,9 @@ document.addEventListener('change', (e) => {
   const fm = e.target.form;
   if (fm && fm.closest && fm.closest('#modal') && fm.querySelector('#teamBox')) {   // 팀티칭 폼
     if (e.target.name === 'kind' || e.target.name === 'team_n') toggleTeam(fm);
+    if (/^sm\d$/.test(e.target.name)) applySlotMode(e.target.closest('.team-row'));
     if (isTeam(fm)) syncTeam(fm);
-    if (e.target.name === 'kind' || e.target.name === 'team_n' || /^s[dp]\d$/.test(e.target.name)) return fillDates(null, $('#modal [name=type_code]').value);
+    if (/^(kind|team_n|sm\d|sd\d|sp\d|pd\d+_\d)$/.test(e.target.name)) return fillDates(null, $('#modal [name=type_code]').value);
   }
   const k = e.target.dataset && e.target.dataset.c;
   if (!k) return;
