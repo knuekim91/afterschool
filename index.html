@@ -1585,7 +1585,7 @@ function gPdtRefresh(f) {                    // 강의 날짜별 교시 칸 (날
   const box = f.querySelector('#gdt'); if (!box) return;
   const old = Object.assign({}, window.gPre || {}, Object.fromEntries([...box.querySelectorAll('input[data-gdate]')].map((x) => [x.dataset.gdate, x.value])));
   const on = [...document.querySelectorAll('#dateChips .chip.on')].map((b) => b.dataset.d).sort();
-  box.innerHTML = on.length ? on.map((d) => `<div style="display:flex;align-items:center;gap:8px;margin:3px 0"><span style="min-width:110px">${md(d)}(${dow(d)})</span><input data-gdate="${d}" value="${esc(old[d] || '')}" placeholder="교시·시간 (예: 1·2교시 (08:40~10:30))" style="flex:1"></div>`).join('') : '<p class="sub">강의 날짜를 먼저 골라 주세요.</p>';
+  box.innerHTML = on.length ? on.map((d) => `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0"><span style="min-width:90px">${md(d)}(${dow(d)})</span><span style="display:inline-flex;flex-wrap:wrap;gap:4px">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<label style="display:inline-flex;align-items:center;gap:3px;border:1px solid #ccc;border-radius:8px;padding:2px 8px;margin:0;font-size:14px;cursor:pointer"><input type="checkbox" name="gdc" data-gdc="${d}" value="${k}" ${periodSet(old[d]).has(k) ? 'checked' : ''} style="width:auto;margin:0"> ${k}교시</label>`).join('')}</span><input data-gdate="${d}" value="${esc(old[d] || '')}" readonly placeholder="교시를 누르면 자동으로 채워집니다" style="flex:1;min-width:200px"></div>`).join('') : '<p class="sub">강의 날짜를 먼저 골라 주세요.</p>';
 }
 function courseForm(c) {
   const isNew = !c;
@@ -2306,6 +2306,11 @@ document.addEventListener('change', (e) => {
     if (isTeam(fm)) syncTeam(fm);
     showClash(fm);
     if (/^(kind|team_n|sm\d|sd\d|sp\d|pd\d+_\d)$/.test(e.target.name)) { fillDates(null, $('#modal [name=type_code]').value); refreshPdt(fm); return; }
+  }
+  if (e.target.name === 'gdc' && fm && fm.closest && fm.closest('#modal')) {   // 날짜별 교시 체크 → 그 날짜 칸 자동 채움
+    const d = e.target.dataset.gdc;
+    fm.querySelector(`[data-gdate="${d}"]`).value = periodSlotText([...fm.querySelectorAll(`[name=gdc][data-gdc="${d}"]:checked`)].map((x) => +x.value));
+    gSync(fm); return;
   }
   if (/^gpc\d?$/.test(e.target.name) && fm && fm.closest && fm.closest('#modal')) { gSync(fm); return; }   // 일반강좌 교시 체크 → 교시·시간 자동 채움
   if (e.target.name === 'days' && fm && fm.querySelector && fm.querySelector('[name=gsm]')) { gShow(fm); }
