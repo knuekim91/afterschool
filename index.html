@@ -1576,7 +1576,9 @@ function courseForm(c) {
       <div id="payBox" class="${team ? 'hidden' : ''}"><div class="row"><div style="flex:2 1 260px"><label>입금 계좌번호 <span class="req">*</span> (강사 수당을 입금받을 계좌)</label><input name="pay_account" value="${esc(c.pay_account || '')}" placeholder="예: 농협 301-0000-0000-00 홍길동"></div></div></div>
       <div id="normalBox" class="${team ? 'hidden' : ''}"><div class="row"><div><label>수업 요일 <span class="req">*</span> (이 강좌가 열리는 요일만 고르세요)</label>
           <div>${[1, 2, 3, 4, 5].map((d) => `<label style="display:inline-block;margin-right:12px;color:inherit;font-size:15px"><input type="checkbox" name="days" value="${d}" data-c="formDay" ${c.days.includes(d) ? 'checked' : ''}> ${DAY[d]}</label>`).join('')}</div></div>
-        <div><label>교시·시간 <span class="req">*</span></label><input name="period" value="${esc(c.period || '')}" placeholder="예: 8·9교시 (16:40~18:30)"></div></div></div>
+        <div><label>교시·시간 <span class="req">*</span> <span class="sub">(수업 교시를 체크하세요)</span></label>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<label style="display:inline-flex;align-items:center;gap:3px;border:1px solid #ccc;border-radius:8px;padding:2px 8px;margin:0;font-size:14px;cursor:pointer"><input type="checkbox" name="gpc" value="${k}" ${periodSet(c.period).has(k) ? 'checked' : ''} style="width:auto;margin:0"> ${k}교시</label>`).join('')}</div>
+          <input name="period" readonly value="${esc(c.period || '')}" placeholder="교시를 체크하면 자동으로 채워집니다"></div></div></div>
       <div id="teamBox" class="${team ? '' : 'hidden'}"><p class="sub">강사마다 과목·담당 교사·요일·교시를 따로 정하세요. 강사별 요일과 교시가 달라도 됩니다. 강좌의 수업 요일은 모든 강사 요일을 합친 것입니다.</p>
         ${[0, 1, 2, 3, 4].map((i) => teamRow(i, sl[i], tn)).join('')}</div>
       <label>수강 학년 <span class="req">*</span></label>
@@ -2253,12 +2255,17 @@ document.addEventListener('change', (e) => {
     showClash(fm);
     if (/^(kind|team_n|sm\d|sd\d|sp\d|pd\d+_\d)$/.test(e.target.name)) { fillDates(null, $('#modal [name=type_code]').value); refreshPdt(fm); return; }
   }
+  if (e.target.name === 'gpc' && fm && fm.closest && fm.closest('#modal')) {   // 일반강좌 교시 체크 → 교시·시간 자동 채움
+    fm.querySelector('[name=period]').value = periodSlotText([...fm.querySelectorAll('[name=gpc]:checked')].map((x) => +x.value));
+    return;
+  }
   const k = e.target.dataset && e.target.dataset.c;
   if (!k) return;
   if (k === 'formType') {            // 유형을 바꾸면 요일·교시를 그 유형의 기본값으로
     const t = typeOf(e.target.value);
     document.querySelectorAll('#modal [name=days]').forEach((x) => { x.checked = t.days.includes(+x.value); });
     $('#modal [name=period]').value = t.period || '';
+    document.querySelectorAll('#modal [name=gpc]').forEach((x) => { x.checked = periodSet(t.period).has(+x.value); });
     return fillDates(null, t.code);
   }
   if (k === 'formDay') return fillDates(null, $('#modal [name=type_code]').value);
