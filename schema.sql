@@ -620,19 +620,27 @@ end $$;
 -- ---------- 교사: 강좌 개설 / 학생 지정 ----------------------------------
 -- 수당 지급표: 강좌별 수업 횟수 = 수업 날짜 - 결강 + 보강, 1회 시간 = 기초반(KA·KB) 1시간·그 외 2시간, 금액 = 시간 × 단가(as_terms.pay_rate, 기본 35,000원)
 -- 금액은 저장하지 않고 항상 시간표에서 계산합니다 (관리자·부관리자만 열람)
+-- 교시 시간 계산: '8·9교시 (…)' → 2, '8교시' → 1 (교시 글자 앞의 숫자 개수)
+create or replace function as_pay_hours(p text) returns int
+language sql immutable as $$
+  select coalesce(nullif((select count(*) from regexp_matches(split_part(coalesce(p, ''), '교시', 1), '[0-9]+', 'g')), 0), 2)::int
+$$;
+
 create or replace function as_get_pay(p_token uuid, p_term bigint) returns json
 language plpgsql security definer set search_path = public, extensions as $$
-declare a record; v_rate int;
+declare a record; v_rate int; v_a json; v_b json;
 begin
   select * into a from as_auth(p_token);
   if not a.o_admin then raise exception '관리자와 부관리자만 열람할 수 있습니다.'; end if;
   select pay_rate into v_rate from as_terms where id = p_term;
-  return (select coalesce(json_agg(json_build_object(
+  -- 일반 강좌: 강좌 한 줄
+  select coalesce(json_agg(json_build_object(
             'id', c.id, 'title', c.title, 'teacher', t.name, 'pay_account', c.pay_account, 'type_code', c.type_code,
             'grades_text', (select string_agg(g::text, ',' order by g) from unnest(c.grades) g),
             'grade_min', (select min(g) from unnest(c.grades) g),
             'period', c.period, 'lessons', z.lessons, 'hours', z.lessons * z.hpd, 'amount', z.lessons * z.hpd * coalesce(v_rate, 35000)
           ) order by (select min(g) from unnest(c.grades) g), c.title, c.id), '[]'::json)
+    into v_a
     from as_courses c
     join as_teachers t on t.id = c.teacher_id
     cross join lateral (
@@ -641,7 +649,35 @@ begin
              + (select count(*) from as_class_changes k where k.course_id = c.id and k.new_date is not null) as lessons,
              case when c.type_code in ('KA','KB') then 1 else 2 end as hpd
     ) z
-   where c.term_id = p_term and c.status <> 'cancelled');
+   where c.term_id = p_term and c.status <> 'cancelled'
+     and not exists (select 1 from as_course_slots s where s.course_id = c.id);
+  -- 팀티칭: 강사(과목)마다 한 줄. 강사별 요일에 맞는 수업 횟수와 교시 시간으로 계산
+  select coalesce(json_agg(json_build_object(
+            'id', c.id, 'title', c.title || ' · ' || s.subject, 'teacher', t.name, 'pay_account', s.pay_account, 'type_code', c.type_code,
+            'grades_text', (select string_agg(g::text, ',' order by g) from unnest(c.grades) g),
+            'grade_min', (select min(g) from unnest(c.grades) g),
+            'period', s.period, 'lessons', z.lessons, 'hours', z.hours, 'amount', z.hours * coalesce(v_rate, 35000)
+          ) order by (select min(g) from unnest(c.grades) g), c.title, c.id, s.seq), '[]'::json)
+    into v_b
+    from as_course_slots s
+    join as_courses c on c.id = s.course_id
+    join as_teachers t on t.id = s.teacher_id
+    cross join lateral (
+      select coalesce(sum(q.cnt), 0) as lessons,
+             coalesce(sum(q.cnt * case when s.day_periods is not null
+                                       then as_pay_hours(s.day_periods ->> q.d::text)
+                                       else (case when c.type_code in ('KA','KB') then 1 else 2 end) end), 0) as hours
+        from (
+          select d,
+                 (select count(*) from unnest(c.dates) x where extract(isodow from x)::int = d)
+               - (select count(*) from as_class_changes k where k.course_id = c.id and extract(isodow from k.orig_date)::int = d)
+               + (select count(*) from as_class_changes k where k.course_id = c.id and k.new_date is not null and extract(isodow from k.new_date)::int = d) as cnt
+            from generate_series(1, 7) d
+           where d = any(s.days)
+        ) q
+    ) z
+   where c.term_id = p_term and c.status <> 'cancelled';
+  return (v_a::jsonb || v_b::jsonb)::json;
 end $$;
 
 create or replace function as_save_course(p_token uuid, p_course json) returns bigint
