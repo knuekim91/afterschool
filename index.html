@@ -1759,7 +1759,8 @@ function clashes(f) {
   return [...new Set(out)];
 }
 function showClash(f) {
-  const box = f.querySelector('#clashBox'), list = clashes(f);
+  const box = f.querySelector('#clashBox') || document.querySelector('#modal #clashBox'), list = clashes(f);
+  if (!box) return;                          // 일반강좌 폼은 안내 칸이 폼 바깥에 있음
   box.innerHTML = list.length ? `<div class="need" style="border-color:#c0392b"><b>⚠ 강사 수업 시간이 겹칩니다. 시간을 고치기 전에는 저장할 수 없습니다.</b><ul>${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
 }
 
