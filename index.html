@@ -1555,11 +1555,44 @@ function planHtml(c) {
 }
 
 /* 강좌 개설·수정 폼 */
+const GSM = (c) => (c && c.date_periods && Object.keys(c.date_periods).length) ? 'perdate' : (c && c.day_periods && Object.keys(c.day_periods).length) ? 'perday' : 'common';
+function gPeriods(f) {                       // 일반강좌 교시 설정 → {mode, period(표시용), day_periods, date_periods}
+  const mode = f.querySelector('[name=gsm]').value, out = { mode, period: '', day_periods: {}, date_periods: {} };
+  if (mode === 'common') out.period = periodSlotText([...f.querySelectorAll('[name=gpc]:checked')].map((x) => +x.value));
+  else if (mode === 'perday') {
+    [...f.querySelectorAll('[name=days]:checked')].map((x) => +x.value).sort().forEach((d) => {
+      const t = periodSlotText([...f.querySelectorAll(`[name=gpc${d}]:checked`)].map((x) => +x.value)); if (t) out.day_periods[d] = t;
+    });
+    out.period = Object.keys(out.day_periods).map((d) => `${DAY[d]} ${out.day_periods[d]}`).join(' / ');
+  } else {
+    f.querySelectorAll('#gdt input[data-gdate]').forEach((i) => { if (i.value.trim()) out.date_periods[i.dataset.gdate] = i.value.trim(); });
+    out.period = [...new Set(Object.values(out.date_periods))].join(' / ');
+  }
+  return out;
+}
+function gSync(f) {                          // 요일별 문구·교시 칸 갱신
+  const gp = gPeriods(f); f.querySelector('[name=period]').value = gp.period;
+}
+function gShow(f) {                          // 고른 교시 설정 칸만 보이기
+  const m = f.querySelector('[name=gsm]').value;
+  f.querySelectorAll('.gblk').forEach((b) => { b.style.display = b.dataset.gm === m ? '' : 'none'; });
+  const days = [...f.querySelectorAll('[name=days]:checked')].map((x) => +x.value);
+  f.querySelectorAll('[data-gday]').forEach((r) => { r.style.display = days.includes(+r.dataset.gday) ? '' : 'none'; });
+  if (m === 'perdate') gPdtRefresh(f);
+  gSync(f);
+}
+function gPdtRefresh(f) {                    // 강의 날짜별 교시 칸 (날짜 칩과 같이 바뀜)
+  const box = f.querySelector('#gdt'); if (!box) return;
+  const old = Object.assign({}, window.gPre || {}, Object.fromEntries([...box.querySelectorAll('input[data-gdate]')].map((x) => [x.dataset.gdate, x.value])));
+  const on = [...document.querySelectorAll('#dateChips .chip.on')].map((b) => b.dataset.d).sort();
+  box.innerHTML = on.length ? on.map((d) => `<div style="display:flex;align-items:center;gap:8px;margin:3px 0"><span style="min-width:110px">${md(d)}(${dow(d)})</span><input data-gdate="${d}" value="${esc(old[d] || '')}" placeholder="교시·시간 (예: 1·2교시 (08:40~10:30))" style="flex:1"></div>`).join('') : '<p class="sub">강의 날짜를 먼저 골라 주세요.</p>';
+}
 function courseForm(c) {
   const isNew = !c;
   const t0 = S.types.find((t) => t.active !== false) || S.types[0];
   c = c || { type_code: t0.code, title: '', room: '', grades: [1, 2, 3], capacity: '', teacher_id: S.me.id, dates: null, days: t0.days, period: t0.period || '' };
   const sl = courseSlots(c), team = sl.length > 0, tn = sl.length || 2;
+  window.gPre = (c.date_periods) || {};
   return `<h2>${isNew ? '강좌 개설' : '강좌 수정'}</h2>
     <div class="need"><b>모든 항목을 빠짐없이 입력해 주세요.</b> <span class="req">*</span> 표시는 필수이며, 날짜별 수업 내용까지 모두 적어야 [제출]됩니다.
       정원만 비워 둘 수 있습니다(비우면 인원 제한 없음). 아직 다 못 썼으면 <b>[임시 저장]</b>으로 저장해 두고 나중에 이어서 쓰세요.</div>
@@ -1576,9 +1609,17 @@ function courseForm(c) {
       <div id="payBox" class="${team ? 'hidden' : ''}"><div class="row"><div style="flex:2 1 260px"><label>입금 계좌번호 <span class="req">*</span> (강사 수당을 입금받을 계좌)</label><input name="pay_account" value="${esc(c.pay_account || '')}" placeholder="예: 농협 301-0000-0000-00 홍길동"></div></div></div>
       <div id="normalBox" class="${team ? 'hidden' : ''}"><div class="row"><div><label>수업 요일 <span class="req">*</span> (이 강좌가 열리는 요일만 고르세요)</label>
           <div>${[1, 2, 3, 4, 5].map((d) => `<label style="display:inline-block;margin-right:12px;color:inherit;font-size:15px"><input type="checkbox" name="days" value="${d}" data-c="formDay" ${c.days.includes(d) ? 'checked' : ''}> ${DAY[d]}</label>`).join('')}</div></div>
-        <div><label>교시·시간 <span class="req">*</span> <span class="sub">(수업 교시를 체크하세요)</span></label>
-          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<label style="display:inline-flex;align-items:center;gap:3px;border:1px solid #ccc;border-radius:8px;padding:2px 8px;margin:0;font-size:14px;cursor:pointer"><input type="checkbox" name="gpc" value="${k}" ${periodSet(c.period).has(k) ? 'checked' : ''} style="width:auto;margin:0"> ${k}교시</label>`).join('')}</div>
-          <input name="period" readonly value="${esc(c.period || '')}" placeholder="교시를 체크하면 자동으로 채워집니다"></div></div></div>
+        <div style="flex:2 1 320px"><label>교시 설정 <span class="req">*</span></label>
+          <select name="gsm" data-c="gsm" style="width:100%;max-width:340px">
+            <option value="common" ${GSM(c) === 'common' ? 'selected' : ''}>모든 요일 같은 교시</option>
+            <option value="perday" ${GSM(c) === 'perday' ? 'selected' : ''}>요일별 다른 교시</option>
+            <option value="perdate" ${GSM(c) === 'perdate' ? 'selected' : ''}>날짜별 다른 교시</option></select>
+          <div class="gblk" data-gm="common" style="margin-top:6px;${GSM(c) === 'common' ? '' : 'display:none'}">
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<label style="display:inline-flex;align-items:center;gap:3px;border:1px solid #ccc;border-radius:8px;padding:2px 8px;margin:0;font-size:14px;cursor:pointer"><input type="checkbox" name="gpc" value="${k}" ${periodSet(c.period).has(k) ? 'checked' : ''} style="width:auto;margin:0"> ${k}교시</label>`).join('')}</div></div>
+          <div class="gblk" data-gm="perday" style="margin-top:6px;${GSM(c) === 'perday' ? '' : 'display:none'}">
+            ${[1, 2, 3, 4, 5].map((d) => `<div data-gday="${d}" style="display:none;margin:4px 0"><span style="min-width:40px;display:inline-block">${DAY[d]}요일</span><span style="display:inline-flex;flex-wrap:wrap;gap:6px">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<label style="display:inline-flex;align-items:center;gap:3px;border:1px solid #ccc;border-radius:8px;padding:2px 8px;margin:0;font-size:14px;cursor:pointer"><input type="checkbox" name="gpc${d}" value="${k}" ${periodSet(c.day_periods && c.day_periods[d]).has(k) ? 'checked' : ''} style="width:auto;margin:0"> ${k}</label>`).join('')}</span></div>`).join('')}</div>
+          <div class="gblk" data-gm="perdate" style="margin-top:6px;${GSM(c) === 'perdate' ? '' : 'display:none'}"><p class="sub">수업 날짜마다 교시를 적어 주세요. 아래 「강의 날짜」에서 고른 날짜만 나옵니다.</p><div id="gdt"></div></div>
+          <input name="period" readonly value="${esc(c.period || '')}" placeholder="교시를 고르면 자동으로 채워집니다" style="margin-top:6px"></div></div></div>
       <div id="teamBox" class="${team ? '' : 'hidden'}"><p class="sub">강사마다 과목·담당 교사·요일·교시를 따로 정하세요. 강사별 요일과 교시가 달라도 됩니다. 강좌의 수업 요일은 모든 강사 요일을 합친 것입니다.</p>
         ${[0, 1, 2, 3, 4].map((i) => teamRow(i, sl[i], tn)).join('')}</div>
       <label>수강 학년 <span class="req">*</span></label>
@@ -1745,7 +1786,14 @@ function courseMissing(f) {
     });
   } else {
     if (!f.querySelectorAll('[name=days]:checked').length) add('수업 요일', q('[name=days]').parentElement.parentElement);
-    if (!txt('period')) add('교시·시간', q('[name=period]'));
+    const gp = gPeriods(f);
+    if (gp.mode === 'common' && !gp.period) add('교시·시간', q('[name=gpc]'));
+    if (gp.mode === 'perday') [...f.querySelectorAll('[name=days]:checked')].map((x) => +x.value).forEach((d) => { if (!gp.day_periods[d]) add(`${DAY[d]}요일 교시·시간`, f.querySelector(`[name=gpc${d}]`)); });
+    if (gp.mode === 'perdate') {
+      const ins = [...f.querySelectorAll('#gdt input[data-gdate]')];
+      if (!ins.length) add('날짜별 교시(강의 날짜를 먼저 고르세요)', f.querySelector('#gdt'));
+      ins.forEach((i) => { if (!i.value.trim()) add(`${md(i.dataset.gdate)} 교시·시간`, i); });
+    }
   }
   if (!f.querySelectorAll('[name=grades]:checked').length) add('수강 학년', q('[name=grades]').parentElement.parentElement);
   if (!txt('target')) add('대상', q('[name=target]'));
@@ -1770,13 +1818,15 @@ function saveCourse(fd, draft) {
     if (team) syncTeam(f);
     const slots = team ? teamSlots(f) : [];
     const days = team ? [...f.querySelectorAll('[name=days]:checked')].map((x) => +x.value) : fd.getAll('days').map(Number);
-    const period = team ? f.querySelector('[name=period]').value : (fd.get('period') || '');
+    const gp = team ? null : gPeriods(f);
+    const period = team ? f.querySelector('[name=period]').value : gp.period;
     const id = await api('as_save_course', { p_course: {
       target: fd.get('target') || '', level: fd.get('level') || '', textbook: fd.get('textbook') || '', goals: fd.get('goals') || '',
       hours: fd.get('hours') || null, contents,
       id: fd.get('id') || null, term_id: termId, type_code: fd.get('type_code'), title: fd.get('title'), room: fd.get('room') || '',
       capacity: fd.get('capacity') || null, teacher_id: fd.get('teacher_id') || null, pay_account: team ? (slots[0].pay_account || '') : (fd.get('pay_account') || ''),
-      grades: fd.getAll('grades').map(Number), days, period, dates } });
+      grades: fd.getAll('grades').map(Number), days, period, dates,
+      day_periods: gp && gp.mode === 'perday' ? gp.day_periods : null, date_periods: gp && gp.mode === 'perdate' ? gp.date_periods : null } });
     await api('as_save_course_slots', { p_course: id, p_slots: slots });
     closeModal(); await refresh();
   }, draft ? '임시 저장했습니다. 나머지 항목도 채워서 [제출]해 주세요.' : '제출(저장)되었습니다.');
@@ -1826,6 +1876,7 @@ function fillDates(dates, typeCode, days, contents, reset) {
 }
 function countDates() {
   $('#dateCount').textContent = `(${document.querySelectorAll('#dateChips .chip.on').length}일)`;
+  const gf = document.querySelector('#modal form'); if (gf && gf.querySelector('#gdt')) gPdtRefresh(gf);
   let n = 0;                                                            // 회차 번호 다시 매기기
   document.querySelectorAll('#dateChips .drow').forEach((r) => { r.querySelector('.no').textContent = r.classList.contains('on') ? `${++n}회` : ''; });
 }
@@ -1986,7 +2037,7 @@ const A = {
   chipDays: () => { const ds = $('#modal form').dataset.days.split(',').map(Number); document.querySelectorAll('#dateChips .chip').forEach((b) => b.classList.toggle('on', ds.includes(toDate(b.dataset.d).getDay()))); countDates(); },
   chipNone: () => { document.querySelectorAll('#dateChips .chip').forEach((b) => b.classList.remove('on')); countDates(); },
   courseDel: (el) => { if (confirm('이 강좌를 삭제할까요?')) run(async () => { await api('as_delete_course', { p_course: +el.dataset.id }); await refresh(); }, '삭제되었습니다.'); },
-  chip: (el) => { el.classList.toggle('on'); if (el.parentElement.classList.contains('drow')) el.parentElement.classList.toggle('on', el.classList.contains('on')); countDates(); const fm = el.closest('form'); if (fm && fm.querySelector('#teamBox')) refreshPdt(fm); },
+  chip: (el) => { el.classList.toggle('on'); if (el.parentElement.classList.contains('drow')) el.parentElement.classList.toggle('on', el.classList.contains('on')); countDates(); const fm = el.closest('form'); if (fm && fm.querySelector('#teamBox')) refreshPdt(fm); if (fm && fm.querySelector('#gdt')) gPdtRefresh(fm); },
   pal: (el) => { view.mark = el.dataset.v; document.querySelectorAll('.pal [data-a=pal]').forEach((b) => b.classList.toggle('on', b.dataset.v === view.mark)); },
   palCustom: () => { const m = prompt('출석부에 넣을 표시를 적어 주세요 (예: 조퇴, 체험학습)', ''); if (m && m.trim()) { view.mark = m.trim().slice(0, 20); document.querySelectorAll('.pal [data-a=pal]').forEach((b) => b.classList.remove('on')); toast(`'${view.mark}' 표시를 골랐습니다. 칸을 눌러 넣으세요.`); } },
   att: (el) => { const k = attKey(+el.dataset.id, +el.dataset.s, el.dataset.d, +el.dataset.i); const cur = ATT.get(k) || '';
@@ -2255,20 +2306,21 @@ document.addEventListener('change', (e) => {
     showClash(fm);
     if (/^(kind|team_n|sm\d|sd\d|sp\d|pd\d+_\d)$/.test(e.target.name)) { fillDates(null, $('#modal [name=type_code]').value); refreshPdt(fm); return; }
   }
-  if (e.target.name === 'gpc' && fm && fm.closest && fm.closest('#modal')) {   // 일반강좌 교시 체크 → 교시·시간 자동 채움
-    fm.querySelector('[name=period]').value = periodSlotText([...fm.querySelectorAll('[name=gpc]:checked')].map((x) => +x.value));
-    return;
-  }
+  if (/^gpc\d?$/.test(e.target.name) && fm && fm.closest && fm.closest('#modal')) { gSync(fm); return; }   // 일반강좌 교시 체크 → 교시·시간 자동 채움
+  if (e.target.name === 'days' && fm && fm.querySelector && fm.querySelector('[name=gsm]')) { gShow(fm); }
+  if (e.target.dataset && 'gdate' in e.target.dataset) { gSync(fm); return; }
   const k = e.target.dataset && e.target.dataset.c;
   if (!k) return;
   if (k === 'formType') {            // 유형을 바꾸면 요일·교시를 그 유형의 기본값으로
     const t = typeOf(e.target.value);
     document.querySelectorAll('#modal [name=days]').forEach((x) => { x.checked = t.days.includes(+x.value); });
-    $('#modal [name=period]').value = t.period || '';
+    $('#modal [name=gsm]').value = 'common';
     document.querySelectorAll('#modal [name=gpc]').forEach((x) => { x.checked = periodSet(t.period).has(+x.value); });
+    gShow(fm);
     return fillDates(null, t.code);
   }
-  if (k === 'formDay') return fillDates(null, $('#modal [name=type_code]').value);
+  if (k === 'gsm') { gShow(fm); return; }
+  if (k === 'formDay') { gShow(fm); return fillDates(null, $('#modal [name=type_code]').value); }
   view[k] = e.target.value;
   if (k === 'addCls') openModal(detailView(courseById(view.detailId))); else render();
 });
