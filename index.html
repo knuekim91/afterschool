@@ -1585,6 +1585,7 @@ function settingsView() {
       <input name="shift" type="number" value="0" style="width:120px">
       <p><button class="pri">복사</button></p></form>` : '<p class="sub">복사할 다른 방과후학교가 없습니다.</p>'}
     <h3>강좌 유형</h3>
+    ${isSuper() ? `<div class="mt"><button type="button" class="small" data-a="typeAdd">+ 유형 추가</button></div>` : ''}
     <p class="sub">유형별 <b>수업 날짜</b>를 등록해 두면, 선생님이 강좌를 개설할 때 그 날짜가 강의 날짜로 자동 입력됩니다(강좌의 수업 요일에 해당하는 날짜만).</p>
     <div class="scroll"><table><thead><tr><th>유형</th><th>기본 요일</th><th>기본 교시</th><th>신청 방식</th><th>수업 날짜</th><th></th></tr></thead><tbody>
       ${shownTypes().map((t) => `<tr><td>${esc(t.name)}</td><td>${daysText(t)}</td><td>${esc(t.period || '')}</td><td>${t.assign_only ? '교사 지정' : '학생 신청'}</td>
@@ -1595,6 +1596,21 @@ function settingsView() {
 
 /* ------------------------------------------------------------------ 동작 */
 const parseLines = (text) => text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+// 강좌 유형 설정 창 (새 유형 추가 / 기존 유형 수정 공용)
+function typeForm(t, isNew) {
+  const dayBoxes = [1, 2, 3, 4, 5, 6, 7].map((d) => `<label style="display:inline-flex;gap:4px;margin-right:10px"><input type="checkbox" name="days" value="${d}" ${(t.days || []).includes(d) ? 'checked' : ''}> ${DAY[d]}</label>`).join('');
+  return `<h2>${isNew ? '강좌 유형 추가' : esc(t.name) + ' 기본 설정'}</h2>
+      <p class="sub">${isNew ? '새 유형은 강좌 개설 목록에 나타납니다.' : '여기서 바꾸면 <b>이후에 새로 개설하는 강좌</b>의 기본값이 됩니다. 이미 개설된 강좌의 요일·시간은 바뀌지 않습니다.'}</p>
+      <form data-f="${isNew ? 'typeAdd' : 'typeEdit'}"><input type="hidden" name="code" value="${esc(t.code)}">
+        ${isNew ? `<label>유형 코드 (영문·숫자, 최대 10자, 예: KC)</label><input name="newcode" required maxlength="10" pattern="[A-Za-z0-9_]{1,10}" value="" style="width:100%">` : ''}
+        <label>유형 이름</label><input name="name" required value="${esc(t.name)}" style="width:100%">
+        <label>기본 요일</label><div>${dayBoxes}</div>
+        <label>기본 교시 (예: 8·9교시 (16:40~18:30))</label><input name="period" value="${esc(t.period || '')}" style="width:100%">
+        <label>신청 방식</label>
+        <select name="how" style="width:100%;max-width:260px"><option value="student" ${t.assign_only ? '' : 'selected'}>학생 신청</option><option value="teacher" ${t.assign_only ? 'selected' : ''}>교사 지정</option></select>
+        <div class="right mt"><button type="button" data-a="close">취소</button> <button class="pri">저장</button></div></form>`;
+}
 
 const A = {
   role: (el) => { loginRole = el.dataset.v; render(); },
@@ -1636,19 +1652,8 @@ const A = {
     $('#modal form').dataset.days = t.days.join(',');
     countDates();
   },
-  typeEdit: (el) => {
-    const t = typeOf(el.dataset.v);
-    const dayBoxes = [1, 2, 3, 4, 5, 6, 7].map((d) => `<label style="display:inline-flex;gap:4px;margin-right:10px"><input type="checkbox" name="days" value="${d}" ${(t.days || []).includes(d) ? 'checked' : ''}> ${DAY[d]}</label>`).join('');
-    openModal(`<h2>${esc(t.name)} 기본 설정</h2>
-      <p class="sub">여기서 바꾸면 <b>이후에 새로 개설하는 강좌</b>의 기본값이 됩니다. 이미 개설된 강좌의 요일·시간은 바뀌지 않습니다.</p>
-      <form data-f="typeEdit"><input type="hidden" name="code" value="${t.code}">
-        <label>유형 이름</label><input name="name" required value="${esc(t.name)}" style="width:100%">
-        <label>기본 요일</label><div>${dayBoxes}</div>
-        <label>기본 교시 (예: 8·9교시 (16:40~18:30))</label><input name="period" value="${esc(t.period || '')}" style="width:100%">
-        <label>신청 방식</label>
-        <select name="how" style="width:100%;max-width:260px"><option value="student" ${t.assign_only ? '' : 'selected'}>학생 신청</option><option value="teacher" ${t.assign_only ? 'selected' : ''}>교사 지정</option></select>
-        <div class="right mt"><button type="button" data-a="close">취소</button> <button class="pri">저장</button></div></form>`);
-  },
+  typeAdd: () => openModal(typeForm({ code: '', name: '', days: [], period: '8·9교시 (16:40~18:30)', assign_only: false }, true)),
+  typeEdit: (el) => openModal(typeForm(typeOf(el.dataset.v), false)),
   chipDays: () => { const ds = $('#modal form').dataset.days.split(',').map(Number); document.querySelectorAll('#dateChips .chip').forEach((b) => b.classList.toggle('on', ds.includes(toDate(b.dataset.d).getDay()))); countDates(); },
   chipNone: () => { document.querySelectorAll('#dateChips .chip').forEach((b) => b.classList.remove('on')); countDates(); },
   courseDel: (el) => { if (confirm('이 강좌를 삭제할까요?')) run(async () => { await api('as_delete_course', { p_course: +el.dataset.id }); await refresh(); }, '삭제되었습니다.'); },
@@ -1797,6 +1802,18 @@ const F = {
     const ch = (S.changes || []).find((x) => x.id === +fd.get('id')), c = courseById(ch.course_id), nd = fd.get('new');
     if (!okMakeup(c, nd)) return;
     return run(async () => { await api('as_set_makeup', { p_change: ch.id, p_new: nd }); view.dateSel = nd; await refresh(); }, '보강 날짜를 저장했습니다.');
+  },
+  typeAdd: (fd) => {
+    const code = (fd.get('newcode') || '').trim().toUpperCase();
+    const days = fd.getAll('days').map(Number).filter((d) => d >= 1 && d <= 7);
+    if (!/^[A-Z0-9_]{1,10}$/.test(code)) { toast('유형 코드는 영문·숫자 10자 이하로 입력해 주세요.'); return; }
+    if (S.types.some((t) => t.code === code)) { toast('이미 있는 유형 코드입니다.'); return; }
+    if (!fd.get('name').trim()) { toast('유형 이름을 입력해 주세요.'); return; }
+    if (!days.length) { toast('기본 요일을 하나 이상 고르세요.'); return; }
+    return run(async () => {
+      await api('as_add_type', { p_code: code, p_name: fd.get('name').trim(), p_days: days, p_period: fd.get('period') || '', p_assign_only: fd.get('how') === 'teacher' });
+      closeModal(); await refresh();
+    }, '강좌 유형을 추가했습니다.');
   },
   typeEdit: (fd) => {
     const days = fd.getAll('days').map(Number).filter((d) => d >= 1 && d <= 7);
