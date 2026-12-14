@@ -1940,8 +1940,8 @@ function settingsView() {
         <p class="sub">허용 기간을 넣으면 체크 여부와 관계없이 그 기간 동안만 교사가 강좌를 개설·수정할 수 있고, 기간이 지나면 자동으로 막힙니다. 두 날짜를 모두 비우면 위 체크값을 따릅니다.</p>
       </div>
       <div class="course-box"><label class="chk-big"><input type="checkbox" name="enroll_open" ${s.enroll_open ? 'checked' : ''}> 학생 수강신청 열기</label></div>
-      <div class="course-box"><h3 style="margin-top:0">교시별 시간 기준표</h3>
-        <p class="sub">여기서 정한 시간이 강좌 교시 칸에 자동으로 붙습니다. 연속된 교시(예: 1·2교시)는 첫 교시 시작 ~ 마지막 교시 끝으로 적힙니다. 비워 둔 교시는 시간 없이 교시만 적힙니다.</p>
+      <div class="course-box"><h3 style="margin-top:0">교시별 시간 기준표(시정)</h3>
+        <p class="sub"><b>시간을 입력해야 강사가 강의 시간(교시)을 선택할 수 있습니다.</b> 시간을 입력하지 않은 교시는 취소선으로 표시되고 선택할 수 없습니다.<br>여기서 정한 시간이 강좌 교시 칸에 자동으로 붙습니다. 연속된 교시(예: 1·2교시)는 첫 교시 시작 ~ 마지막 교시 끝으로 적힙니다. 비워 둔 교시는 시간 없이 교시만 적힙니다.</p>
         ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => { const [st, en] = (periodTimeOf(n) || '~').split('~'); const [sh, sm] = (st || ':').split(':'), [eh, em] = (en || ':').split(':');
           const box = (name, v) => `<input name="${name}" value="${v || ''}" inputmode="numeric" maxlength="2" placeholder="--" style="width:52px;text-align:center">`;
           return `<div style="display:flex;align-items:center;gap:6px;margin:4px 0"><span style="min-width:70px">${n}교시 :</span>${box(`pt${n}sh`, sh)} 시 ${box(`pt${n}sm`, sm)} 분 ~ ${box(`pt${n}eh`, eh)} 시 ${box(`pt${n}em`, em)} 분</div>`; }).join('')}
@@ -2013,7 +2013,7 @@ const A = {
       if (st >= en) return toast(`${n}교시: 끝 시간이 시작 시간보다 늦어야 합니다.`, true);
       times[n] = `${st}~${en}`;
     }
-    return run(async () => { await api('as_save_period_times', { p_term: termId, p_times: times }); await refresh(); }, '교시별 시간 기준표를 저장했습니다.');
+    return run(async () => { await api('as_save_period_times', { p_term: termId, p_times: times }); await refresh(); }, '교시별 시간 기준표(시정)를 저장했습니다.');
   },
   budOpen: () => { budgetOn = true; budTab = 'plan'; BUD = null; render(); },
   budgetBack: () => { budgetOn = false; budEdit = null; BUD = null; render(); },
