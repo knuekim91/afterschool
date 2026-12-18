@@ -1620,7 +1620,7 @@ function courseForm(c) {
             <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<label style="display:inline-flex;align-items:center;gap:3px;border:1px solid #ccc;border-radius:8px;padding:2px 8px;margin:0;font-size:14px;cursor:pointer;${periodTimeOf(k) ? '' : 'text-decoration:line-through;color:#999'}"><input type="checkbox" name="gpc" value="${k}" ${periodTimeOf(k) || periodSet(c.period).has(k) ? '' : 'disabled'} ${periodSet(c.period).has(k) ? 'checked' : ''} style="width:auto;margin:0"> ${k}교시</label>`).join('')}</div></div>
           <div class="gblk" data-gm="perday" style="margin-top:6px;${GSM(c) === 'perday' ? '' : 'display:none'}">
             ${[1, 2, 3, 4, 5].map((d) => `<div data-gday="${d}" style="display:none;margin:4px 0"><span style="min-width:40px;display:inline-block">${DAY[d]}요일</span><span style="display:inline-flex;flex-wrap:wrap;gap:6px">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<label style="display:inline-flex;align-items:center;gap:3px;border:1px solid #ccc;border-radius:8px;padding:2px 8px;margin:0;font-size:14px;cursor:pointer;${periodTimeOf(k) ? '' : 'text-decoration:line-through;color:#999'}"><input type="checkbox" name="gpc${d}" value="${k}" ${periodTimeOf(k) || periodSet(c.day_periods && c.day_periods[d]).has(k) ? '' : 'disabled'} ${periodSet(c.day_periods && c.day_periods[d]).has(k) ? 'checked' : ''} style="width:auto;margin:0"> ${k}</label>`).join('')}</span></div>`).join('')}</div>
-          <div class="gblk" data-gm="perdate" style="margin-top:6px;${GSM(c) === 'perdate' ? '' : 'display:none'}"><p class="sub">수업 날짜마다 교시를 적어 주세요. 아래 「강의 날짜」에서 고른 날짜만 나옵니다.</p><div id="gdt"></div></div>
+          <div class="gblk" data-gm="perdate" style="margin-top:6px;${GSM(c) === 'perdate' ? '' : 'display:none'}"><p class="sub">수업이 있는 날마다 교시를 체크하세요. 수업이 없는 날은 비워 두면 됩니다. 아래 「강의 날짜」에서 고른 날짜만 나옵니다.</p><div id="gdt"></div></div>
 <input name="period" readonly value="${esc(c.period || '')}" placeholder="교시를 고르면 자동으로 채워집니다" style="margin-top:6px"></div></div></div>
       <div id="teamBox" class="${team ? '' : 'hidden'}"><p class="sub">강사마다 과목·담당 교사·요일·교시를 따로 정하세요. 강사별 요일과 교시가 달라도 됩니다. 강좌의 수업 요일은 모든 강사 요일을 합친 것입니다.</p>
         ${[0, 1, 2, 3, 4].map((i) => teamRow(i, sl[i], tn)).join('')}</div>
@@ -1672,7 +1672,7 @@ function teamRow(i, s, n) {
           <input name="pd${i}_${d}" readonly value="${esc(dp[d] || '')}" placeholder="${DAY[d]}요일 교시 (체크하면 자동으로 채워집니다)" style="width:100%"></div></div>`; }).join('')}</div>
       <div class="common-only ${common ? '' : 'hidden'}" style="flex:2 1 320px"><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<label style="${CLBL}${strike(k)}"><input type="checkbox" name="tpc${i}" value="${k}" ${periodTimeOf(k) || cSel.has(k) ? '' : 'disabled'} ${cSel.has(k) ? 'checked' : ''} style="width:auto;margin:0"> ${k}</label>`).join('')}</div>
         <input name="sp${i}" readonly value="${esc((s && s.period) || '')}" placeholder="교시를 체크하면 자동으로 채워집니다"></div></div>
-    <div class="pdt-only ${perdate ? '' : 'hidden'}" style="margin-top:6px"><label>날짜별 교시 <span class="req">*</span> <span class="sub">(수업 날짜는 위 「강의 날짜」에서 고릅니다)</span></label>
+    <div class="pdt-only ${perdate ? '' : 'hidden'}" style="margin-top:6px"><label>날짜별 교시 <span class="req">*</span> <span class="sub">(수업 날짜는 위 「강의 날짜」에서 고릅니다. 이 강사가 수업하지 않는 날은 비워 두세요)</span></label>
       <div class="pdt-box" data-i="${i}">${dateRows || '<span class="sub">요일을 고르고 수업 날짜를 선택하면 날짜가 나타납니다.</span>'}</div></div></div>`;
 }
 function applySlotMode(row) {
@@ -1792,7 +1792,6 @@ function courseMissing(f) {
       if (x.perdate) {
         const box = f.querySelector(`.pdt-box[data-i="${i}"]`);
         if (!Object.keys(x.date_periods || {}).length) add(`팀티칭 ${i + 1}번 날짜별 교시`, box);
-        box.querySelectorAll('input[data-date]').forEach((inp) => { if (!inp.value.trim()) add(`팀티칭 ${i + 1}번 ${md(inp.dataset.date)} 교시·시간`, inp); });
       }
       if (x.perday) x.days.forEach((d) => { if (!x.day_periods[d]) add(`팀티칭 ${i + 1}번 ${DAY[d]}요일 교시·시간`, f.querySelector(`[name=pd${i}_${d}]`)); });
       if (!x.pay_account) add(`팀티칭 ${i + 1}번 입금 계좌`, f.querySelector(`[name=pa${i}]`));
@@ -1805,7 +1804,7 @@ function courseMissing(f) {
     if (gp.mode === 'perdate') {
       const ins = [...f.querySelectorAll('#gdt input[data-gdate]')];
       if (!ins.length) add('날짜별 교시(강의 날짜를 먼저 고르세요)', f.querySelector('#gdt'));
-      ins.forEach((i) => { if (!i.value.trim()) add(`${md(i.dataset.gdate)} 교시·시간`, i); });
+      if (ins.length && !ins.some((i) => i.value.trim())) add('날짜별 교시 (수업이 있는 날을 하나 이상 체크하세요)', ins[0]);   // 빈 날짜는 수업 없는 날로 처리
     }
   }
   if (!f.querySelectorAll('[name=grades]:checked').length) add('수강 학년', q('[name=grades]').parentElement.parentElement);
