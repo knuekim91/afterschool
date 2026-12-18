@@ -1088,7 +1088,7 @@ function teacherView() {
   const tabs = [['my', '내 강좌'], ['all', '전체 강좌'], ['letter', '가정통신문'], ['cls', '반별 수강 현황']];
   if (S.me.hr_grade) tabs.splice(1, 0, ['hr', `우리 반 (${S.me.hr_grade}-${S.me.hr_class})`]);
   if (isAdmin()) tabs.push(['dash', '운영 현황'], ['att', '출석부 전체'], ['plan', '강의계획서 전체'], ['people', '명단 관리'], ['pay', '수당 지급표'], ['audit', '변경 기록']);
-  if (isSuper()) tabs.push(['set', '일정·설정']);
+  if (isSuper()) tabs.unshift(['set', '① Setup']);   // 관리자 전용 설정 탭은 맨 왼쪽
   if (!tabs.some((t) => t[0] === tab)) tab = 'my';
   const body = { pay: payView, audit: auditView, dash: dashView, my: myCoursesView, hr: homeroomView, att: attAllView, plan: planAllView, all: allCoursesView, letter: letterView, cls: classView, people: peopleView, set: settingsView }[tab]();
   return `<div class="tabs">${tabs.map(([k, n]) => `<button data-a="tab" data-v="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>${body}`;
