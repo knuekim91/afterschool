@@ -2041,7 +2041,7 @@ function settingsView() {
     <div class="scroll"><table><thead><tr><th>유형</th><th>기본 요일</th><th>기본 교시</th><th>신청 방식</th><th>수업 날짜</th><th></th></tr></thead><tbody>
       ${shownTypes().map((t) => `<tr><td>${esc(t.name)}</td><td>${daysText(t)}</td><td>${esc(t.period || '')}</td><td>${t.assign_only ? '교사 지정' : '학생 신청'}</td>
         <td>${typeDatesOf(t.code).length ? typeDatesOf(t.code).length + '일' : '<span class="sub">미등록</span>'}</td>
-        <td class="right">${isSuper() ? `<button class="small" data-a="typeEdit" data-v="${t.code}">요일·시간 설정</button> ` : ''}<button class="small" data-a="typeDates" data-v="${t.code}">날짜 편집</button></td></tr>`).join('')}</tbody></table></div>
+        <td class="right">${isSuper() ? `<button class="small" data-a="typeEdit" data-v="${t.code}">요일·시간 설정</button> ` : ''}<button class="small" data-a="typeDates" data-v="${t.code}">날짜 편집</button>${isSuper() ? ` <button class="small" data-a="typeDel" data-v="${t.code}" style="color:#c0392b">삭제</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
     <p class="sub">운영 순서: ① 기간 입력 → ② 교사 강좌 개설 → ③ 기초반 학생 지정 → ④ 수강신청 열기 → ⑤ 신청 닫고 [전체 강좌]에서 정원·폐강 조정 → ⑥ 출석부 인쇄</p></div>`;
 }
 
@@ -2060,7 +2060,7 @@ function typeForm(t, isNew) {
         <label>기본 교시 (예: 8·9교시 (16:40~18:30))</label><input name="period" value="${esc(t.period || '')}" style="width:100%">
         <label>신청 방식</label>
         <select name="how" style="width:100%;max-width:260px"><option value="student" ${t.assign_only ? '' : 'selected'}>학생 신청</option><option value="teacher" ${t.assign_only ? 'selected' : ''}>교사 지정</option></select>
-        <div class="right mt">${isNew ? '' : `<button type="button" class="small" data-a="typeDel" data-v="${esc(t.code)}" style="float:left;color:#c0392b">이 유형 삭제</button>`}<button type="button" data-a="close">취소</button> <button class="pri">저장</button></div></form>`;
+        <div class="right mt"><button type="button" data-a="close">취소</button> <button class="pri">저장</button></div></form>`;
 }
 
 const A = {
