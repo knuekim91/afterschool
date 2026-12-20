@@ -2060,7 +2060,7 @@ function typeForm(t, isNew) {
         <label>기본 교시 (예: 8·9교시 (16:40~18:30))</label><input name="period" value="${esc(t.period || '')}" style="width:100%">
         <label>신청 방식</label>
         <select name="how" style="width:100%;max-width:260px"><option value="student" ${t.assign_only ? '' : 'selected'}>학생 신청</option><option value="teacher" ${t.assign_only ? 'selected' : ''}>교사 지정</option></select>
-        <div class="right mt"><button type="button" data-a="close">취소</button> <button class="pri">저장</button></div></form>`;
+        <div class="right mt">${isNew ? '' : `<button type="button" class="small" data-a="typeDel" data-v="${esc(t.code)}" style="float:left;color:#c0392b">이 유형 삭제</button>`}<button type="button" data-a="close">취소</button> <button class="pri">저장</button></div></form>`;
 }
 
 const A = {
@@ -2311,6 +2311,19 @@ const F = {
       await api('as_save_type', { p_code: fd.get('code'), p_name: fd.get('name').trim(), p_days: days, p_period: fd.get('period') || '', p_assign_only: fd.get('how') === 'teacher' });
       closeModal(); await refresh();
     }, '유형 설정을 저장했습니다.');
+  },
+  typeDel: (el) => {
+    const t = S.types.find((x) => x.code === el.dataset.v);
+    const used = S.courses.some((c) => c.type_code === el.dataset.v);
+    const msg = used
+      ? `'${t ? t.name : ''}' 유형은 개설된 강좌가 있어 삭제할 수 없습니다.\n새 강좌 개설 목록에서만 숨길까요? (기존 강좌는 그대로 남습니다)`
+      : `'${t ? t.name : ''}' 유형을 삭제할까요?\n이 유형의 수업 날짜 설정도 함께 삭제되며 되돌릴 수 없습니다.`;
+    if (!confirm(msg)) return;
+    run(async () => {
+      const r = await api('as_delete_type', { p_code: el.dataset.v });
+      closeModal(); await refresh();
+      toast(r === 'hidden' ? '강좌가 있어 숨김 처리했습니다.' : '강좌 유형을 삭제했습니다.');
+    });
   },
   typeDates: (fd) => run(async () => {
     const dates = [...document.querySelectorAll('#dateChips .chip.on')].map((b) => b.dataset.d);
