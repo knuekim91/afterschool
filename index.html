@@ -1084,13 +1084,68 @@ function courseOpenNow(t) {
   }
   return !!t.course_open;
 }
+/* ---------------------------------------------------------------- 캘린더 (월간, 평일) */
+let calMonth = '';                                        // 보고 있는 달 YYYY-MM
+function calItems(d) {                                    // 그날 열리는 강좌 줄 (과목·강사·교시·강의실)
+  const out = [], wd = isodowOf(d);
+  (S.courses || []).forEach((c) => {
+    if (c.status === 'cancelled' || !(c.dates || []).includes(d)) return;
+    const sl = courseSlots(c);
+    if (sl.length) {
+      sl.forEach((x) => { if (!(x.days || []).includes(wd)) return;
+        const p = (x.date_periods && x.date_periods[d]) || (x.day_periods && x.day_periods[wd]) || x.period || '';
+        out.push({ t: x.subject, s: x.teacher_name, p, r: c.room, k: c.type_code }); });
+    } else {
+      const p = (c.date_periods && c.date_periods[d]) || (c.day_periods && c.day_periods[wd]) || c.period || '';
+      out.push({ t: c.title, s: c.teacher_name, p, r: c.room, k: c.type_code });
+    }
+  });
+  return out;
+}
+function calShift(n) {
+  const [y, m] = calMonth.split('-').map(Number), d = new Date(y, m - 1 + n, 1);
+  calMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; render();
+}
+function calView() {
+  const t = S.term;
+  if (!t || !t.start_date || !t.end_date) return '<div class="card"><h2>캘린더</h2><p class="sub">운영 기간이 아직 없습니다. [① Setup]에서 시작일과 종료일을 먼저 넣어 주세요.</p></div>';
+  const first = t.start_date.slice(0, 7), last = t.end_date.slice(0, 7);
+  if (!calMonth || calMonth < first || calMonth > last) calMonth = first;
+  const [y, m] = calMonth.split('-').map(Number), ndays = new Date(y, m, 0).getDate();
+  const off = (new Date(y, m - 1, 1).getDay() + 6) % 7;      // 1일이 월요일 기준 몇 번째 칸인지
+  const rows = [];
+  for (let day = 1; day <= ndays; day++) {
+    const idx = day + off - 1, r = Math.floor(idx / 7), col = idx % 7;
+    if (col > 4) continue;                                    // 토·일 제외
+    (rows[r] = rows[r] || [])[col] = `${calMonth}-${String(day).padStart(2, '0')}`;
+  }
+  const inTerm = (d) => d >= t.start_date && d <= t.end_date;
+  const cell = (d) => {
+    if (!d) return '<td style="background:#f7f7f9"></td>';
+    const dim = !inTerm(d), items = dim ? [] : calItems(d);
+    const body = items.length ? items.map((x) => `<div style="border-left:3px solid #7c5cff;padding:3px 6px;margin:4px 0;background:#faf8ff;border-radius:6px;text-align:left">
+        <div style="font-size:13px"><b>${esc(x.t)}</b> <span class="sub">${esc(x.s)}</span></div>
+        <div class="sub" style="font-size:12px">${esc(x.p)}${x.r ? ' · ' + esc(x.r) : ''}</div></div>`).join('')
+      : (dim ? '' : '<span class="sub" style="font-size:12px">수업 없음</span>');
+    return `<td style="${dim ? 'color:#bbb;background:#fbfbfb;' : ''}vertical-align:top;text-align:left;height:auto;min-width:150px"><div style="font-weight:700;margin-bottom:2px">${md(d)}</div>${body}</td>`;
+  };
+  return `<div class="card"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+      <button class="small" data-a="calPrev">‹ 이전 달</button>
+      <h2 style="margin:0">${y}년 ${m}월</h2>
+      <button class="small" data-a="calNext">다음 달 ›</button>
+      <span class="sub">운영 기간 ${md(t.start_date)} ~ ${md(t.end_date)} · 평일만 표시</span></div>
+    <table class="week" style="width:100%;table-layout:fixed"><thead><tr>${['월', '화', '수', '목', '금'].map((w) => `<th style="text-align:center">${w}</th>`).join('')}</tr></thead>
+      <tbody>${rows.filter(Boolean).map((r) => `<tr>${[0, 1, 2, 3, 4].map((c) => cell(r[c] || null)).join('')}</tr>`).join('')}</tbody></table>
+    <p class="sub" style="margin-top:8px">강좌 개설·수정은 [내 강좌]에서 합니다. 이 캘린더는 보기 전용입니다.</p></div>`;
+}
 function teacherView() {
   const tabs = [['my', '내 강좌'], ['all', '전체 강좌'], ['letter', '가정통신문'], ['cls', '반별 수강 현황']];
   if (S.me.hr_grade) tabs.splice(1, 0, ['hr', `우리 반 (${S.me.hr_grade}-${S.me.hr_class})`]);
   if (isAdmin()) tabs.push(['dash', '운영 현황'], ['att', '출석부 전체'], ['plan', '강의계획서 전체'], ['people', '명단 관리'], ['pay', '수당 지급표'], ['audit', '변경 기록']);
   if (isSuper()) tabs.unshift(['set', '① Setup']);   // 관리자 전용 설정 탭은 맨 왼쪽
+  tabs.splice(isSuper() ? 1 : 0, 0, ['cal', '캘린더']);     // Setup 바로 옆
   if (!tabs.some((t) => t[0] === tab)) tab = 'my';
-  const body = { pay: payView, audit: auditView, dash: dashView, my: myCoursesView, hr: homeroomView, att: attAllView, plan: planAllView, all: allCoursesView, letter: letterView, cls: classView, people: peopleView, set: settingsView }[tab]();
+  const body = { cal: calView, pay: payView, audit: auditView, dash: dashView, my: myCoursesView, hr: homeroomView, att: attAllView, plan: planAllView, all: allCoursesView, letter: letterView, cls: classView, people: peopleView, set: settingsView }[tab]();
   return `<div class="tabs">${tabs.map(([k, n]) => `<button data-a="tab" data-v="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>${body}`;
 }
 function statusTag(c) {
@@ -2032,6 +2087,8 @@ const A = {
     }
     return run(async () => { await api('as_save_period_times', { p_term: termId, p_times: times }); await refresh(); }, '교시별 시간 기준표(시정)를 저장했습니다.');
   },
+  calPrev: () => calShift(-1),
+  calNext: () => calShift(1),
   budOpen: () => { budgetOn = true; budTab = 'plan'; BUD = null; render(); },
   budgetBack: () => { budgetOn = false; budEdit = null; BUD = null; render(); },
   budTab: (el) => { budTab = el.dataset.v; budEdit = null; render(); },
