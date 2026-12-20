@@ -1094,6 +1094,7 @@ function calItems(d) {                                    // 그날 열리는 �
     const sl = courseSlots(c);
     if (sl.length) {
       sl.forEach((x) => { if (!(x.days || []).includes(wd)) return;
+        if (x.date_periods && Object.keys(x.date_periods).length && !x.date_periods[d]) return;   // 날짜별 교시가 있는 강사는 체크한 날만 (v26)
         const p = (x.date_periods && x.date_periods[d]) || (x.day_periods && x.day_periods[wd]) || x.period || '';
         out.push({ t: x.subject, s: x.teacher_name, p, r: c.room, k: c.type_code }); });
     } else {
