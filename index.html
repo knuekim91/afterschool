@@ -2087,6 +2087,19 @@ const A = {
     }
     return run(async () => { await api('as_save_period_times', { p_term: termId, p_times: times }); await refresh(); }, '교시별 시간 기준표(시정)를 저장했습니다.');
   },
+  typeDel: (el) => {
+    const t = S.types.find((x) => x.code === el.dataset.v);
+    const used = S.courses.some((c) => c.type_code === el.dataset.v);
+    const msg = used
+      ? `'${t ? t.name : ''}' 유형은 개설된 강좌가 있어 삭제할 수 없습니다.\n새 강좌 개설 목록에서만 숨길까요? (기존 강좌는 그대로 남습니다)`
+      : `'${t ? t.name : ''}' 유형을 삭제할까요?\n이 유형의 수업 날짜 설정도 함께 삭제되며 되돌릴 수 없습니다.`;
+    if (!confirm(msg)) return;
+    run(async () => {
+      const r = await api('as_delete_type', { p_code: el.dataset.v });
+      closeModal(); await refresh();
+      toast(r === 'hidden' ? '강좌가 있어 숨김 처리했습니다.' : '강좌 유형을 삭제했습니다.');
+    });
+  },
   calPrev: () => calShift(-1),
   calNext: () => calShift(1),
   budOpen: () => { budgetOn = true; budTab = 'plan'; BUD = null; render(); },
@@ -2311,19 +2324,6 @@ const F = {
       await api('as_save_type', { p_code: fd.get('code'), p_name: fd.get('name').trim(), p_days: days, p_period: fd.get('period') || '', p_assign_only: fd.get('how') === 'teacher' });
       closeModal(); await refresh();
     }, '유형 설정을 저장했습니다.');
-  },
-  typeDel: (el) => {
-    const t = S.types.find((x) => x.code === el.dataset.v);
-    const used = S.courses.some((c) => c.type_code === el.dataset.v);
-    const msg = used
-      ? `'${t ? t.name : ''}' 유형은 개설된 강좌가 있어 삭제할 수 없습니다.\n새 강좌 개설 목록에서만 숨길까요? (기존 강좌는 그대로 남습니다)`
-      : `'${t ? t.name : ''}' 유형을 삭제할까요?\n이 유형의 수업 날짜 설정도 함께 삭제되며 되돌릴 수 없습니다.`;
-    if (!confirm(msg)) return;
-    run(async () => {
-      const r = await api('as_delete_type', { p_code: el.dataset.v });
-      closeModal(); await refresh();
-      toast(r === 'hidden' ? '강좌가 있어 숨김 처리했습니다.' : '강좌 유형을 삭제했습니다.');
-    });
   },
   typeDates: (fd) => run(async () => {
     const dates = [...document.querySelectorAll('#dateChips .chip.on')].map((b) => b.dataset.d);
