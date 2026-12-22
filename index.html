@@ -785,8 +785,8 @@ function courseMeta(c) {
 /* 월~금 주간 시간표: 신청(지정)된 강좌가 요일 칸에 표시됩니다 */
 function timetable(myCourses) {
   const cell = (d) => {
-    const c = myCourses.find((x) => x.days.includes(d));
-    return c ? `<td class="on"><b>${esc(c.title)}</b><span>${esc(typeOf(c.type_code).name)}${c.period ? ' · ' + esc(c.period) : ''}</span><span>${esc(c.room || '강의실 미정')} · ${esc(c.teacher_name)}</span></td>`
+    const list = myCourses.filter((x) => x.days.includes(d));   // 같은 요일에 여러 강좌(예: 1·2교시, 3·4교시)면 모두 표시
+    return list.length ? `<td class="on">${list.map((c) => `<div style="margin-bottom:6px"><b>${esc(c.title)}</b><span>${esc(typeOf(c.type_code).name)}${c.period ? ' · ' + esc(c.period) : ''}</span><span>${esc(c.room || '강의실 미정')} · ${esc(c.teacher_name)}</span></div>`).join('')}</td>`
              : '<td><span class="none">비어 있음</span></td>';
   };
   return `<div class="scroll"><table class="week"><thead><tr>${[1, 2, 3, 4, 5].map((d) => `<th>${DAY[d]}</th>`).join('')}</tr></thead>
@@ -1213,13 +1213,13 @@ function classTable(key) {
     const c = courseById(e.course_id);
     if (!c || c.status === 'cancelled') return;
     if (!byStu.has(e.student_id)) byStu.set(e.student_id, {});
-    byStu.get(e.student_id)[c.type_code] = c.title;
+    (byStu.get(e.student_id)[c.type_code] = byStu.get(e.student_id)[c.type_code] || []).push(c.title);   // 같은 유형 강좌가 여럿이면 모두 표시
   });
   const types = shownTypes();
   const head = ['번호', '이름', ...types.map((t) => t.name)];
   const rows = studentsOf(key).map((s) => {
     const m = byStu.get(s.id) || {};
-    return [s.number, s.name, ...types.map((t) => m[t.code] || '')];
+    return [s.number, s.name, ...types.map((t) => (m[t.code] || []).join(' · '))];
   });
   return { head, rows };
 }
