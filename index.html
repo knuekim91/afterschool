@@ -1663,7 +1663,7 @@ function courseForm(c) {
       <div class="row"><div><label>강의실 <span class="req">*</span></label><input name="room" value="${esc(c.room)}"></div>
         <div><label>정원 (비우면 제한 없음)</label><input name="capacity" type="number" min="1" value="${c.capacity ?? ''}"></div>
         ${isAdmin() ? `<div><label>담당 교사</label><select name="teacher_id">${S.teachers.map((t) => `<option value="${t.id}" ${t.id === c.teacher_id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>` : ''}</div>
-      <div id="payBox" class="${team ? 'hidden' : ''}" style="margin-bottom:14px"><div class="row"><div style="flex:2 1 260px"><label>입금 계좌번호 <span class="req">*</span> (강사 수당을 입금받을 계좌)</label><input name="pay_account" value="${esc(c.pay_account || '')}" placeholder="예: 농협 301-0000-0000-00 홍길동"></div></div></div>
+      <div id="payBox" class="${team ? 'hidden' : ''}" style="margin-bottom:14px"><div class="row"><div style="flex:2 1 260px"><label>입금 계좌번호 <span class="req">*</span> (강사 수당을 입금받을 계좌)</label><input name="pay_account" value="${esc(isNew ? '급여 계좌' : (c.pay_account || ''))}" placeholder="예: 농협 301-0000-0000-00 홍길동"></div></div></div>
       <div id="normalBox" class="${team ? 'hidden' : ''}" style="margin-top:14px">
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px"><label style="margin:0">수업 요일 및 교시 설정 <span class="req">*</span></label>
           <select name="gsm" data-c="gsm" style="max-width:260px">
@@ -1722,7 +1722,7 @@ function teamRow(i, s, n) {
   return `<div class="team-row${i >= n ? ' hidden' : ''}" style="border:1px solid #ddd;border-radius:10px;padding:8px 10px;margin:6px 0">
     <div class="row"><div><label>${i + 1}번 과목 <span class="req">*</span></label><input name="ss${i}" value="${esc((s && s.subject) || '')}" placeholder="예: 국어"></div>
       <div><label>담당 교사 <span class="req">*</span></label><select name="st${i}">${S.teachers.map((t) => `<option value="${t.id}" ${t.id === ((s && s.teacher_id) || S.me.id) ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
-      <div style="flex:2 1 260px"><label>이 강사의 입금 계좌 <span class="req">*</span> <span class="sub">(수당 입금용)</span></label><input name="pa${i}" value="${esc((s && s.pay_account) || '')}" placeholder="예: 농협 301-0000-0000-00 홍길동"></div></div>
+      <div style="flex:2 1 260px"><label>이 강사의 입금 계좌 <span class="req">*</span> <span class="sub">(수당 입금용)</span></label><input name="pa${i}" value="${esc(s ? (s.pay_account || '') : '급여 계좌')}" placeholder="예: 농협 301-0000-0000-00 홍길동"></div></div>
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0"><label style="margin:0">수업 요일 및 교시 설정 <span class="req">*</span></label>
       <select name="sm${i}" style="max-width:260px"><option value="common" ${mode === 'common' ? 'selected' : ''}>모든 요일 같은 교시</option><option value="perday" ${mode === 'perday' ? 'selected' : ''}>요일별로 다른 교시</option><option value="perdate" ${mode === 'perdate' ? 'selected' : ''}>날짜별로 다른 교시 (2주 이상 운영)</option></select></div>
     <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
