@@ -1418,6 +1418,12 @@ function attGrid(c, editable) {
   const ros = rosterOf(c.id), ns = slotsOf(c), dcs = dateCols(c);
   if (!dcs.length) return '<p class="sub">강의 날짜가 없습니다. 강좌 [수정]에서 날짜를 먼저 넣어 주세요.</p>';
   if (!ros.length) return '<p class="sub">수강생이 없습니다.</p>';
+  // 출석표 머리줄에 실제 교시 번호를 표시 (예: 1·2교시 → 1, 2 / 3·4교시 → 3, 4). 날짜별 교시가 있으면 그 날 기준
+  const perLabels = (d) => {
+    const p = (c.date_periods && c.date_periods[d]) || (c.day_periods && c.day_periods[isodowOf(d)]) || c.period;
+    const n = [...periodNums(p)].sort((a, b) => a - b);
+    return n.length === ns ? n : Array.from({ length: ns }, (_, i) => i + 1);
+  };
   const cols = dcs.flatMap((x) => Array.from({ length: ns }, (_, i) => [x.d, i + 1, x.kind]));
   const head = (x) => `<th class="${editable ? 'd' : ''} k${x.kind}${x.d === view.dateSel ? ' sel' : ''}" colspan="${ns}" ${editable ? `data-a="dateSel" data-d="${x.d}" title="눌러서 빈칸 채우기·결강·보강 처리"` : ''}>${md(x.d)}<br>${dow(x.d)}${x.kind === 'x' ? ' <em>결강</em>' : x.kind === 'm' ? ' <em>보강</em>' : ''}</th>`;
   return `${editable ? `<div class="pal"><span class="sub">표시 고르기:</span>${MARKS.map((m) => `<button type="button" data-a="pal" data-v="${m}" class="${view.mark === m ? 'on' : ''}">${m}</button>`).join('')}
@@ -1427,7 +1433,7 @@ function attGrid(c, editable) {
       ${datePanel(c)}` : ''}
     <div class="attwrap"><table class="att"><thead>
       <tr><th class="c1" rowspan="${ns > 1 ? 2 : 1}">학번</th><th class="c2" rowspan="${ns > 1 ? 2 : 1}">이름</th>${dcs.map(head).join('')}</tr>
-      ${ns > 1 ? `<tr class="r2">${cols.map(([, i, k]) => `<th class="k${k}">${i}</th>`).join('')}</tr>` : ''}</thead>
+      ${ns > 1 ? `<tr class="r2">${cols.map(([d, i, k]) => `<th class="k${k}">${perLabels(d)[i - 1]}</th>`).join('')}</tr>` : ''}</thead>
       <tbody>${ros.map((s) => `<tr><td class="c1">${hakbun(s)}</td><td class="c2${editable ? ' rowfill' : ''}" ${editable ? `data-a="attRow" data-id="${c.id}" data-s="${s.id}" title="이 학생의 빈칸을 고른 표시로 모두 채우기"` : ''}>${esc(s.name)}</td>${cols.map(([d, i, k]) => {
         if (k === 'x') return '<td class="kx">–</td>';
         const m = ATT.get(attKey(c.id, s.id, d, i)) || '';
