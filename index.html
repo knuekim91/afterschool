@@ -1233,7 +1233,7 @@ function classView() {
       <div style="flex:0 0 auto"><button data-a="posterPdf" data-v="${view.cls}">교실 게시용 PDF</button> <button data-a="printCls">인쇄</button> <button data-a="csvCls">CSV 내려받기</button></div></div>
     <p class="sub">학생 ${rows.length}명 · 미신청 ${none}명</p>
     <div class="scroll"><table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
-    <tbody>${rows.map((r) => `<tr>${r.map((v) => `<td>${esc(v)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${head.length}">등록된 학생이 없습니다.</td></tr>`}</tbody></table></div></div>`;
+    <tbody>${rows.map((r) => expandRows(r).map((cells) => `<tr>${cells.map((v) => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')).join('') || `<tr><td colspan="${head.length}">등록된 학생이 없습니다.</td></tr>`}</tbody></table></div></div>`;
 }
 
 /* 학급 게시용 한 장: 우리 반 수강 현황(요일별) + 전체 강좌 운영 시간 + 사이트 QR */
@@ -1324,6 +1324,12 @@ function planAllView() {
     <div class="mt"><button class="pri" data-a="pdfPlans">전체 강의계획서 PDF로 저장</button> <button data-a="printPlans">전체 강의계획서 인쇄</button></div></div>`;
 }
 
+// 강좌가 여럿인 학생은 강좌마다 한 줄로 펼침 (번호·이름은 첫 줄에만, 강좌 칸은 ' · ' 기준으로 나눔)
+function expandRows(r) {
+  const cells = r.map((v) => String(v ?? '').split(' · ').filter(Boolean));
+  const n = Math.max(1, ...cells.map((c) => c.length));
+  return Array.from({ length: n }, (_, k) => cells.map((c, j) => (j < 2 && k > 0 ? '' : (c[k] || ''))));
+}
 /* 담임: 우리 반 수강 현황 + 비밀번호 초기화 */
 function homeroomView() {
   const key = `${S.me.hr_grade}-${S.me.hr_class}`;
@@ -1333,8 +1339,8 @@ function homeroomView() {
       <div style="flex:0 0 auto"><button class="pri" data-a="posterPdf" data-v="${key}">교실 게시용 수강 현황 PDF</button> <button data-a="posterPrint" data-v="${key}">인쇄</button></div></div>
     <p class="sub">학생 ${rows.length}명 · 미신청 ${none}명 · 학생이 비밀번호를 잊어버리면 [비밀번호 초기화]를 눌러 주세요. 2026으로 돌아가고, 학생이 다시 로그인해 새 비밀번호를 정합니다.</p>
     <div class="scroll"><table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}<th></th></tr></thead>
-    <tbody>${rows.map((r, i) => `<tr>${r.map((v) => `<td>${esc(v)}</td>`).join('')}<td class="right nowrap">
-      <button class="small" data-a="pwReset" data-r="student" data-id="${studs[i].id}" data-n="${esc(studs[i].name)}">비밀번호 초기화</button></td></tr>`).join('')
+    <tbody>${rows.map((r, i) => expandRows(r).map((cells, k) => `<tr>${cells.map((v) => `<td>${esc(v)}</td>`).join('')}<td class="right nowrap">
+      ${k === 0 ? `<button class="small" data-a="pwReset" data-r="student" data-id="${studs[i].id}" data-n="${esc(studs[i].name)}">비밀번호 초기화</button>` : ''}</td></tr>`).join('')).join('')
       || `<tr><td colspan="${head.length + 1}">등록된 학생이 없습니다.</td></tr>`}</tbody></table></div></div>`;
 }
 
