@@ -727,7 +727,7 @@ function budgetView() {
     const sumInput = `<div style="flex:1 1 320px;min-width:200px"><label>요약</label><input name="sweep_summary" data-key="${esc(sumKey)}" value="${esc(sumVal)}" placeholder="이 사업의 요약을 입력하세요" style="width:100%"></div>`;
     const footer = kind ? `<div class="row" style="justify-content:flex-end;gap:28px;margin-top:12px;padding:12px 16px;background:#f5f3fb;border-radius:10px">
         <div style="text-align:right"><div class="sub">${esc(sel)} 잔액</div><b>${money(remain)}</b></div>
-        <div style="text-align:right"><div class="sub">총합계</div><b>${money(total)}</b></div>
+        <div style="text-align:right"><div class="sub">집행할 총예산 합계</div><b>${money(total)}</b></div>
         <div style="text-align:right"><div class="sub">최종잔액</div><b style="${finalBal < 0 ? 'color:#c0392b' : ''}">${money(finalBal)}</b></div></div>` : '';
     body = `<div class="row" style="align-items:flex-end;gap:12px;margin-bottom:10px"><div><label>편성된 사업명 선택</label>${pick}</div>${sumInput}</div>
       ${editNote}${form}
