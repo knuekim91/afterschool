@@ -618,7 +618,7 @@ const BUD_COLORS = [
   { bg: '#eef4ff', bar: '#4f7ddb' }, { bg: '#fff4e8', bar: '#e8903a' }, { bg: '#eefbf1', bar: '#3fa860' },
   { bg: '#fdf0f7', bar: '#c74b8f' }, { bg: '#f3f0ff', bar: '#7c5ccc' }, { bg: '#fff9e0', bar: '#c9a200' },
 ];
-let budgetOn = false, BUD = null, budTab = 'plan', budEdit = null, budSweepName = null;
+let budgetOn = false, BUD = null, budTab = 'plan', budEdit = null, budSweepName = null, budExecPick = null;
 // 예산은 학년도(3월 시작)별로 따로 관리합니다
 const budYearNow = () => { const n = new Date(); return n.getMonth() + 1 <= 2 ? n.getFullYear() - 1 : n.getFullYear(); };
 let budYear = null;
@@ -658,7 +658,8 @@ function budgetView() {
       const spent = execs.filter((e) => ((plans.find((p) => p.id === e.plan_id) || {}).name) === n).reduce((a, e) => a + (e.amount || 0), 0);
       const rate = alloc > 0 ? ((spent / alloc) * 100).toFixed(1) + '%' : '-';
       const c = BUD_COLORS[Math.max(0, names.indexOf(n)) % BUD_COLORS.length];
-      return `<tr style="background:${c.bg};box-shadow:inset 5px 0 0 ${c.bar}"><td><b>${esc(n)}</b></td><td class="nowrap" style="text-align:right">${money(alloc)}</td><td class="nowrap" style="text-align:right">${money(spent)}</td><td class="nowrap" style="text-align:right">${money(alloc - spent)}</td><td class="nowrap" style="text-align:right"><b>${rate}</b></td></tr>`;
+      const picked = budExecPick === n;
+      return `<tr data-a="budExecPick" data-n="${esc(n)}" title="클릭하면 아래 집행 내역을 이 사업만 봅니다" style="cursor:pointer;background:${c.bg};box-shadow:inset 5px 0 0 ${c.bar}${picked ? ',inset 0 0 0 2px #6c4fd6' : ''}"><td><b>${esc(n)}</b>${picked ? ' <span class="sub">(선택됨)</span>' : ''}</td><td class="nowrap" style="text-align:right">${money(alloc)}</td><td class="nowrap" style="text-align:right">${money(spent)}</td><td class="nowrap" style="text-align:right">${money(alloc - spent)}</td><td class="nowrap" style="text-align:right"><b>${rate}</b></td></tr>`;
     }).join('');
     body = `<h3>사업별 집행 현황</h3>
       <div class="scroll"><table><thead><tr><th>사업명</th><th style="text-align:right">예산 총액</th><th style="text-align:right">집행예산 총액</th><th style="text-align:right">잔액</th><th style="text-align:right">집행률</th></tr></thead><tbody>
@@ -671,8 +672,9 @@ function budgetView() {
         <div><label>집행 예산 (원) *</label><input name="amount" type="text" inputmode="numeric" data-money required value="${ee ? fmtMoney(ee.amount) : ''}"></div>
         <div style="flex:2 1 160px"><label>비고</label><input name="note" value="${esc(ee?.note || '')}"></div>
         <div style="flex:0 0 auto">${btns(ee)}</div></div></form>` : '<p class="sub">먼저 예산 편성에서 사업을 추가해 주세요.</p>'}
-      <div class="scroll" style="margin-top:12px"><table><thead><tr><th>사업명</th><th>세부항목</th><th>날짜</th><th style="text-align:right">집행 예산</th><th style="text-align:right">잔액</th><th>비고</th><th></th></tr></thead><tbody>
-      ${execs.slice().sort((x, y) => names.indexOf((plans.find((p) => p.id === x.plan_id) || {}).name) - names.indexOf((plans.find((p) => p.id === y.plan_id) || {}).name)
+      ${budExecPick ? `<p class="sub" style="margin-top:12px">'${esc(budExecPick)}' 사업의 집행 내역만 표시 중 · <button data-a="budExecPick" data-n="">전체 보기</button></p>` : ''}
+      <div class="scroll" style="margin-top:${budExecPick ? 6 : 12}px"><table><thead><tr><th>사업명</th><th>세부항목</th><th>날짜</th><th style="text-align:right">집행 예산</th><th style="text-align:right">잔액</th><th>비고</th><th></th></tr></thead><tbody>
+      ${(budExecPick ? execs.filter((e) => ((plans.find((p) => p.id === e.plan_id) || {}).name) === budExecPick) : execs).slice().sort((x, y) => names.indexOf((plans.find((p) => p.id === x.plan_id) || {}).name) - names.indexOf((plans.find((p) => p.id === y.plan_id) || {}).name)
           || (x.exec_date || '9999-12-31').localeCompare(y.exec_date || '9999-12-31') || x.id - y.id).map((e) => { const p = plans.find((x) => x.id === e.plan_id) || {};
         const c = BUD_COLORS[Math.max(0, names.indexOf(p.name)) % BUD_COLORS.length];
         return `<tr style="background:${c.bg};box-shadow:inset 5px 0 0 ${c.bar}"><td><b>${esc(p.name || '')}</b></td><td>${esc(e.detail)}</td><td class="nowrap">${e.exec_date || ''}</td><td class="nowrap" style="text-align:right">${money(e.amount)}</td>
@@ -2116,9 +2118,10 @@ const A = {
   },
   calPrev: () => calShift(-1),
   calNext: () => calShift(1),
-  budOpen: () => { budgetOn = true; budTab = 'plan'; BUD = null; render(); },
+  budOpen: () => { budgetOn = true; budTab = 'plan'; budExecPick = null; BUD = null; render(); },
   budgetBack: () => { budgetOn = false; budEdit = null; BUD = null; render(); },
   budTab: (el) => { budTab = el.dataset.v; budEdit = null; render(); },
+  budExecPick: (el) => { budExecPick = el.dataset.n && budExecPick !== el.dataset.n ? el.dataset.n : null; render(); },
   budEdit: (el) => { budEdit = { kind: el.dataset.k, id: +el.dataset.id }; render(); window.scrollTo(0, 0); },
   budCancel: () => { budEdit = null; render(); },
   budDel: (el) => { if (!confirm(el.dataset.k === 'plan' ? '이 사업과 그 집행 내역을 모두 삭제할까요?' : (el.dataset.k === 'sweep' ? '이 항목을 삭제할까요?' : '이 집행 내역을 삭제할까요?'))) return;
