@@ -196,6 +196,8 @@
   .dpanel { position:relative; border:1px solid var(--main); background:#faf8fe; border-radius:12px; padding:12px 14px; margin:8px 0; }
   .dpanel .x { position:absolute; right:10px; top:10px; }
   .dpanel label { margin-top:6px; }
+  .dsec { display:flex; gap:12px; border:1px solid var(--line); background:#fff; border-radius:10px; padding:8px 12px 10px; margin-top:8px; }
+  .dsec .dt { flex:0 0 38px; font-weight:700; color:var(--main-d); padding-top:6px; } .dsec .db { flex:1; min-width:0; } .dsec .sub { margin-bottom:0; }
   .att td.rowfill { cursor:pointer; } .att td.rowfill:hover { color:var(--main); text-decoration:underline; }
   .att tbody tr:hover td { background:#fbf9ff; } .att tbody tr:hover .c1, .att tbody tr:hover .c2 { background:var(--soft); }
   .att td button, .att td .ro { display:inline-block; min-width:42px; height:27px; line-height:25px; padding:0 4px; border:1px solid var(--line); border-radius:8px;
@@ -1491,8 +1493,8 @@ function colPeriods(c, x) {
 }
 // 보강 교시 고르기 (날짜 처리 칸)
 const mkPick = (p) => { const on = periodSet(p), tm = (/\((.+)\)/.exec(p || '') || [])[1] || '';
-  return `<div style="flex:1 1 330px"><label>보강 교시 <span class="sub">(고르지 않으면 원래 교시)</span></label><div style="display:flex;flex-wrap:wrap;gap:6px">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<label style="display:inline-flex;align-items:center;gap:3px;border:1px solid #ccc;border-radius:8px;padding:2px 8px;margin:0;font-size:14px;cursor:pointer"><input type="checkbox" name="mkp" value="${k}" ${on.has(k) ? 'checked' : ''} style="width:auto;margin:0"> ${k}</label>`).join('')}</div></div>
-    <div style="flex:0 0 150px"><label>시간 <span class="sub">(선택)</span></label><input name="mkt" value="${esc(tm)}" placeholder="13:30~15:20" maxlength="20"></div>`; };
+  return `<div style="flex:1 1 330px"><label>보강 교시 <span class="sub">(고르지 않으면 원래 교시)</span></label><div style="display:flex;flex-wrap:wrap;gap:4px">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<label style="display:inline-flex;align-items:center;gap:2px;border:1px solid #ccc;border-radius:8px;padding:2px 6px;margin:0;font-size:14px;cursor:pointer"><input type="checkbox" name="mkp" value="${k}" ${on.has(k) ? 'checked' : ''} style="width:auto;margin:0"> ${k}</label>`).join('')}</div></div>
+    <div style="flex:0 0 130px"><label>시간 <span class="sub">(선택)</span></label><input name="mkt" value="${esc(tm)}" placeholder="13:30~15:20" maxlength="20"></div>`; };
 const mkPeriod = (fd) => { const n = fd.getAll('mkp').map(Number), tm = (fd.get('mkt') || '').trim(); return n.length ? (tm ? `${n.sort((a, b) => a - b).join('·')}교시 (${tm})` : periodSlotText(n)) : ''; };
 const dlabel = (d) => `${md(d)}(${dow(d)})`;
 const colCells = (c, d, off) => myCells(c, d).filter((i) => i > off && i <= off + slotsOf(c));   // 이 열에서 내가 채울 칸
@@ -1500,24 +1502,22 @@ function datePanel(c) {              // 날짜를 누르면 뜨는 처리 칸
   const col = dateCols(c).find((x) => x.key === view.dateSel);
   if (!col) return '';
   const fill = `<button type="button" class="small" data-a="attCol" data-id="${c.id}" data-d="${col.d}" data-off="${col.off}">이 날 빈칸을 '${esc(view.mark || '…')}'(으)로 채우기</button>`;
-  const mk = (ch, label) => `<form data-f="makeup" class="row" style="align-items:flex-end"><input type="hidden" name="id" value="${ch.id}">
-      <div style="flex:0 0 auto"><label>보강 날짜</label><input type="date" name="new" value="${ch.new_date || ''}" required></div>${mkPick(ch.new_period)}
-      <div style="flex:0 0 auto"><button class="pri small">${label}</button></div></form>
-      <p class="sub">이미 수업이 있는 날에도 겹치지 않는 교시를 고르면 보강을 하나 더 넣을 수 있습니다.</p>`;
+  const sec = (t, h) => `<div class="dsec"><div class="dt">${t}</div><div class="db">${h}</div></div>`;
+  const mkRow = (d, p, btn) => `<div class="row" style="align-items:flex-end"><div style="flex:0 0 auto"><label>보강 날짜</label><input type="date" name="new" value="${d || ''}" ${btn ? 'required' : ''}></div>${mkPick(p)}${btn ? `<div style="flex:0 0 auto"><button class="pri small">${btn}</button></div>` : ''}</div>`;
+  const mk = (ch, label) => `<form data-f="makeup"><input type="hidden" name="id" value="${ch.id}">${mkRow(ch.new_date, ch.new_period, label)}
+      <p class="sub">이미 수업이 있는 날에도 겹치지 않는 교시를 고르면 보강을 하나 더 넣을 수 있습니다.</p></form>`;
+  const undo = (ch) => `<button type="button" class="small danger" data-a="undoCancel" data-id="${ch.id}">결강 취소 (원래대로)</button>`;
+  const done = (ch) => `<div class="row" style="align-items:center"><div style="flex:1 1 200px"><b>${dlabel(ch.orig_date)} 결강 처리됨</b> <span class="sub">사유: ${esc(ch.reason || '없음')}</span></div><div style="flex:0 0 auto">${undo(ch)}</div></div>`;
   let body;
   if (!ownsCourse(c)) body = `<b>${dlabel(col.d)}</b><div class="mt">${col.kind !== 'x' && colCells(c, col.d, col.off).length ? fill : '<span class="sub">이 날은 입력할 칸이 없습니다.</span>'}</div><p class="sub">결강·보강 처리는 대표 교사(${esc(c.teacher_name)})나 관리자가 합니다.</p>`;
-  else if (col.kind === 'x') body = `<b>${dlabel(col.d)} 결강</b> <span class="sub">${esc(col.ch.reason || '사유 없음')} · 보강 미정</span>
-      ${mk(col.ch, '보강 저장')}
-      <div class="mt"><button type="button" class="small danger" data-a="undoCancel" data-id="${col.ch.id}">결강 취소 (원래대로)</button></div>`;
-  else if (col.kind === 'm') body = `<b>${esc(newText(col.ch))} 보강</b> <span class="sub">${dlabel(col.ch.orig_date)} 결강분 · ${esc(col.ch.reason || '사유 없음')}</span>
-      <div class="mt">${fill}</div>${mk(col.ch, '보강 날짜·교시 변경')}
-      <div class="mt"><button type="button" class="small" data-a="clearMakeup" data-id="${col.ch.id}">보강 없애기 (미정으로)</button>
-        <button type="button" class="small danger" data-a="undoCancel" data-id="${col.ch.id}">결강 취소 (원래대로)</button></div>`;
+  else if (col.kind === 'x') body = `<b>${dlabel(col.d)}</b>${sec('결강', done(col.ch))}${sec('보강', `<span class="tag warn">보강 미정</span>${mk(col.ch, '보강 저장')}`)}`;
+  else if (col.kind === 'm') body = `<b>${esc(newText(col.ch))} 보강</b><div class="mt">${fill}</div>${sec('결강', done(col.ch))}
+      ${sec('보강', `${mk(col.ch, '보강 변경')}<button type="button" class="small" data-a="clearMakeup" data-id="${col.ch.id}">보강 없애기 (미정으로)</button>`)}`;
   else body = `<b>${dlabel(col.d)}</b><div class="mt">${fill}</div>
-      <form data-f="cancelClass" class="row" style="align-items:center"><input type="hidden" name="id" value="${c.id}"><input type="hidden" name="date" value="${col.d}">
-        <div style="flex:2 1 180px"><label>결강 사유</label><input name="reason" placeholder="예: 출장, 학교 행사" maxlength="60"></div>
-        <div style="flex:0 0 auto"><label>보강 날짜 (나중에 넣어도 됨)</label><input type="date" name="new"></div>${mkPick('')}
-        <div style="flex:0 0 auto"><button class="small danger">이 날 결강 처리</button></div></form>
+      <form data-f="cancelClass"><input type="hidden" name="id" value="${c.id}"><input type="hidden" name="date" value="${col.d}">
+        ${sec('결강', `<div class="row" style="align-items:flex-end"><div style="flex:1 1 220px"><label>결강 사유</label><input name="reason" placeholder="예: 출장, 학교 행사" maxlength="60"></div>
+          <div style="flex:0 0 auto"><button class="small danger">이 날 결강 처리</button></div></div>`)}
+        ${sec('보강', `${mkRow('', '', '')}<p class="sub">함께 정하면 [이 날 결강 처리]를 누를 때 같이 저장됩니다. 비워 두면 결강만 처리되고, 보강은 나중에 이 자리에서 넣을 수 있습니다.</p>`)}</form>
       <p class="sub">결강 처리하면 이 날의 출석 표시는 지워지고, 강의계획서의 수업 내용은 보강 날짜로 옮겨집니다.</p>`;
   return `<div class="dpanel">${body}<button type="button" class="small x" data-a="dateSel" data-d="">닫기</button></div>`;
 }
