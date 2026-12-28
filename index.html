@@ -201,6 +201,7 @@
   .att td button, .att td .ro { display:inline-block; min-width:42px; height:27px; line-height:25px; padding:0 4px; border:1px solid var(--line); border-radius:8px;
       background:#fff; font-size:12px; color:var(--ink); }
   .att td button:hover { border-color:var(--main); box-shadow:0 0 0 2px rgba(106,75,196,.15); }
+  .att td .ro.lock { background:#f0eff4; border-color:transparent; opacity:.75; cursor:not-allowed; }
   .att .m-o { background:#e9f7ef; border-color:#b5dfc6; color:var(--ok); font-weight:700; font-size:14px; }
   .att .m-x { background:#fdecee; border-color:#f3bcc3; color:var(--bad); font-weight:700; font-size:14px; }
   .att .m-t { background:#f1ebff; border-color:#d6c8f5; color:var(--main-d); font-size:11px; }
@@ -798,12 +799,24 @@ function teamDay(X, c, d) {
   const pick = (dt) => { const wd = isodowOf(dt); return slotsIn(X, c).flatMap((x) => {
     const has = x.date_periods && Object.keys(x.date_periods).length;
     if (!(x.days || []).includes(wd) || (has && !x.date_periods[dt])) return [];
-    return [{ t: x.subject, s: x.teacher_name, p: (has && x.date_periods[dt]) || (x.day_periods && x.day_periods[wd]) || x.period || '' }]; }); };
+    return [{ t: x.subject, s: x.teacher_name, id: x.teacher_id, p: (has && x.date_periods[dt]) || (x.day_periods && x.day_periods[wd]) || x.period || '' }]; }); };
   const mk = (X.changes || []).find((x) => x.course_id === c.id && x.new_date === d);   // 보강일은 원래 수업일의 과목을 따름
   let out = pick(d); if (!out.length && mk) out = pick(mk.orig_date);
   const first = (x) => Math.min(99, ...periodSet(x.p));
   return out.sort((a, b) => first(a) - first(b));
 }
+// 그날 출석 칸마다 어느 과목인지 (DB as_att_owner 와 같은 규칙). 칸 수 = 그날 전체 교시 수면 한 칸이 한 교시, 아니면 과목 수로 고르게 나눔
+function dayCells(X, c, d) {
+  const it = teamDay(X, c, d), ns = slotsOf(c); if (!it.length) return Array(ns).fill(null);
+  const each = it.flatMap((x) => Array(periodSet(x.p).size).fill(x));
+  return each.length === ns ? each : Array.from({ length: ns }, (_, i) => it[Math.floor((i * it.length) / ns)]);
+}
+const isTeamC = (c) => slotsIn(S, c).length > 0;
+const teachesIn = (c) => slotsIn(S, c).some((x) => x.teacher_id === S.me.id);
+const ownsCourse = (c) => isAdmin() || c.teacher_id === S.me.id;
+const myCell = (c, d, i) => { if (!isTeamC(c)) return c.teacher_id === S.me.id; const x = dayCells(S, c, d)[i - 1]; return !!x && x.id === S.me.id; };   // 내가 수업하는 칸
+const canCell = (c, d, i) => ownsCourse(c) || myCell(c, d, i);                                  // 고칠 수 있는 칸
+const bulkCell = (c, d, i) => (isTeamC(c) && teachesIn(c) ? myCell(c, d, i) : canCell(c, d, i));   // 한꺼번에 채우기: 팀티칭 강사는 자기 칸만
 // 팀티칭 강좌가 있으면 날짜별 과목으로 주마다 한 줄씩 (과목 구성이 같은 이웃한 주는 합침)
 function teamTimetable(X, cs) {
   const weeks = new Map();
@@ -972,16 +985,19 @@ function certHtml(X) {
 }
 // 교사·관리자: 출석 입력 현황
 const attCount = (c, d) => { let n = 0; rosterOf(c.id).forEach((s) => { for (let i = 1; i <= slotsOf(c); i++) if (ATT.get(attKey(c.id, s.id, d, i))) n++; }); return n; };
+const myCells = (c, d) => Array.from({ length: slotsOf(c) }, (_, i) => i + 1).filter((i) => bulkCell(c, d, i));   // 그날 내가 채울 칸
+const myAttCount = (c, d) => { let n = 0; rosterOf(c.id).forEach((s) => myCells(c, d).forEach((i) => { if (ATT.get(attKey(c.id, s.id, d, i))) n++; })); return n; };
+const myMissing = (c) => (c.status === 'cancelled' ? [] : c.dates.filter((d) => d <= todayStr() && myAttCount(c, d) < rosterOf(c.id).length * myCells(c, d).length));
 function missingDays(c) {
   const t = todayStr(), n = rosterOf(c.id).length * slotsOf(c);
   return n && c.status !== 'cancelled' ? c.dates.filter((d) => d <= t && attCount(c, d) < n) : [];
 }
 function teacherToday(cs) {
-  const t = todayStr(), todays = cs.filter((c) => c.status !== 'cancelled' && c.dates.includes(t));
+  const t = todayStr(), todays = cs.filter((c) => c.status !== 'cancelled' && c.dates.includes(t) && myCells(c, t).length);
   if (!todays.length) return '';
   return `<div class="today"><h3>📅 오늘 내 수업 <span class="sub">${dlabel(t)}</span></h3>${todays.map((c) => {
-    const n = rosterOf(c.id).length * slotsOf(c), k = attCount(c, t);
-    return `<div class="tc"><b>${esc(c.title)}</b><span>${esc(c.period || '')}</span><span>📍 ${esc(c.room || '')}</span><span>수강 ${rosterOf(c.id).length}명</span>
+    const n = rosterOf(c.id).length * myCells(c, t).length, k = myAttCount(c, t), it = teamDay(S, c, t).filter((x) => x.id === S.me.id);
+    return `<div class="tc"><b>${esc(c.title)}</b><span>${esc(it.length ? it.map((x) => `${x.t} ${x.p}`).join(', ') : c.period || '')}</span><span>📍 ${esc(c.room || '')}</span><span>수강 ${rosterOf(c.id).length}명</span>
       <span class="tag ${n && k >= n ? 'ok' : k ? 'warn' : 'bad'}">${n && k >= n ? '출석 입력 완료' : k ? `출석 입력 중 ${k}/${n}` : '출석 미입력'}</span><span class="sp"></span>
       <button class="pri small" data-a="attToday" data-id="${c.id}">오늘 출석 체크</button>
       <button class="small" data-a="allPresent" data-id="${c.id}" data-d="${t}" ${n && k >= n ? 'disabled' : ''}>빈칸 모두 출석(◯)</button></div>`; }).join('')}
@@ -1204,18 +1220,18 @@ function statusTag(c) {
   return `<span class="tag ${cls}">${STATUS[c.status]}</span>`;
 }
 function myCoursesView() {
-  const cs = S.courses.filter((c) => c.teacher_id === S.me.id);
+  const cs = S.courses.filter((c) => c.teacher_id === S.me.id || teachesIn(c));   // 팀티칭으로 함께 맡은 강좌도 보임
   const canEdit = isAdmin() || courseOpenNow(S.term);
   return teacherToday(cs) + `<div class="card"><div class="row" style="justify-content:space-between"><h2>내 강좌</h2>
       <div style="flex:0 0 auto"><button class="pri" data-a="courseNew" ${canEdit ? '' : 'disabled'}>+ 강좌 개설</button></div></div>
     <p class="sub">운영 기간: ${periodText()}${canEdit ? '' : ' · 지금은 강좌 개설·수정 기간이 아닙니다.'}</p>
     ${cs.length ? cs.map((c) => `<div class="course"><div><div class="t">${esc(c.title)} ${statusTag(c)}${incomplete(c) ? ' <span class="tag bad">작성 중 · 빠진 항목 있음</span>' : ''}</div>
         <div class="sub">${courseMeta(c)} · 수업 ${c.dates.length}회 · 계획서 ${planDone(c)}/${c.dates.length} 입력</div>
-        ${((d) => d.length ? `<div class="sub"><span class="tag bad">출석 미입력 ${d.length}일</span> ${d.slice(0, 8).map(md).join(', ')}${d.length > 8 ? ' …' : ''}</div>` : '')(missingDays(c))}</div>
+        ${((d) => d.length ? `<div class="sub"><span class="tag bad">출석 미입력 ${d.length}일</span> ${d.slice(0, 8).map(md).join(', ')}${d.length > 8 ? ' …' : ''}</div>` : '')(myMissing(c))}</div>
       <div class="nowrap"><button class="small" data-a="printPlan" data-id="${c.id}">계획서 인쇄</button>
         <button class="small" data-a="detail" data-id="${c.id}">명단·출석부</button>
-        <button class="small" data-a="courseEdit" data-id="${c.id}" ${canEdit ? '' : 'disabled'}>수정</button>
-        <button class="small danger" data-a="courseDel" data-id="${c.id}">삭제</button></div></div>`).join('')
+        ${ownsCourse(c) ? `<button class="small" data-a="courseEdit" data-id="${c.id}" ${canEdit ? '' : 'disabled'}>수정</button>
+        <button class="small danger" data-a="courseDel" data-id="${c.id}">삭제</button>` : '<span class="tag">팀티칭 강사</span>'}</div></div>`).join('')
       : '<p>개설한 강좌가 없습니다. [+ 강좌 개설]을 눌러 강좌를 만들어 보세요.</p>'}</div>`;
 }
 function allCoursesView() {
@@ -1409,7 +1425,7 @@ function detailView(c) {
     <h3>수강생 (${ros.length}명)</h3>
     ${ros.length ? `<div class="ros">${ros.map((s) => `<div class="st"><span class="hb">${hakbun(s)}</span><span class="nm">${esc(s.name)}</span><span class="kd">${s.assigned ? '교사 지정' : '학생 신청'}</span>
       ${mine ? `<button class="small danger" data-a="unassign" data-id="${c.id}" data-s="${s.id}">제외</button>` : ''}</div>`).join('')}</div>` : '<p class="sub">수강생이 없습니다.</p>'}
-    <h3>출석 체크</h3>${attGrid(c, mine)}
+    <h3>출석 체크</h3>${isTeamC(c) && teachesIn(c) ? `<p class="sub">날짜 아래의 과목이 그 칸의 수업입니다. ${mine ? '한꺼번에 채우기는 본인 과목 칸에만 적용됩니다.' : '본인 과목 칸만 입력할 수 있습니다.'}</p>` : ''}${attGrid(c, mine || teachesIn(c))}
     ${mine && c.status !== 'cancelled' ? `<h3>학생 지정${t.assign_only ? '' : ' (필요한 경우에만)'}</h3>
       <div style="max-width:220px"><select data-c="addCls">${classOptions(view.addCls, '학급 선택')}</select></div>
       <div class="mt">${cand.map((s) => `<button class="small" style="margin:2px" data-a="assign" data-id="${c.id}" data-s="${s.id}" ${inSet.has(s.id) ? 'disabled' : ''}>${s.number}. ${esc(s.name)}${inSet.has(s.id) ? ' ✓' : ''}</button>`).join('')
@@ -1425,7 +1441,7 @@ function attendanceHtml(c) {
     return `<section class="sheet attp"><h2>${esc(S.term.title)} ${esc(c.title)} 출석부</h2>
       <p>${esc(S.term.title)} · ${esc(t.name)}(${daysText(c)}${c.period ? ' ' + esc(c.period) : ''}) · 담당 ${esc(teamLabel(c))} · ${esc(c.room)} · ${periodText()} · ${i + 1}/${chunks.length}쪽</p>
       <table><colgroup><col style="width:4.5%"><col style="width:7.5%"><col style="width:12%">${cols.map(() => `<col style="width:${76 / PER}%">`).join('')}</colgroup>
-        <thead><tr><th>연번</th><th>학번</th><th>이름</th>${cols.map((x) => `<th>${x ? md(x[0]) + '<br>' + dow(x[0]) + (ns > 1 ? x[1] : '') + (x[2] === 'x' ? '<br>결강' : x[2] === 'm' ? '<br>보강' : '') : '&nbsp;'}</th>`).join('')}</tr></thead>
+        <thead><tr><th>연번</th><th>학번</th><th>이름</th>${cols.map((x) => `<th>${x ? md(x[0]) + '<br>' + dow(x[0]) + (ns > 1 ? x[1] : '') + (isTeamC(c) && dayCells(S, c, x[0])[x[1] - 1] ? `<br><span style="font-size:7pt;white-space:nowrap;letter-spacing:-.5pt">${esc(dayCells(S, c, x[0])[x[1] - 1].t)}</span>` : '') + (x[2] === 'x' ? '<br>결강' : x[2] === 'm' ? '<br>보강' : '') : '&nbsp;'}</th>`).join('')}</tr></thead>
       <tbody>${ros.map((s, k) => `<tr><td>${k + 1}</td><td>${hakbun(s)}</td><td class="nm">${esc(s.name)}</td>${cols.map((x) => { const m = !x ? '' : x[2] === 'x' ? '–' : (ATT.get(attKey(c.id, s.id, x[0], x[1])) || ''); return `<td class="cell${m.length >= 4 ? ' lg' : ''}">${esc(m)}</td>`; }).join('')}</tr>`).join('')}
       ${[1, 2].map(() => `<tr><td>&nbsp;</td><td></td><td></td>${cols.map(() => '<td class="cell"></td>').join('')}</tr>`).join('')}</tbody></table></section>`;
   }).join('');
@@ -1454,7 +1470,8 @@ function datePanel(c) {              // 날짜를 누르면 뜨는 처리 칸
       <div style="flex:0 0 auto"><label>보강 날짜</label><input type="date" name="new" value="${ch.new_date || ''}" required></div>
       <div style="flex:0 0 auto"><button class="pri small">${label}</button></div></form>`;
   let body;
-  if (col.kind === 'x') body = `<b>${dlabel(col.d)} 결강</b> <span class="sub">${esc(col.ch.reason || '사유 없음')} · 보강 미정</span>
+  if (!ownsCourse(c)) body = `<b>${dlabel(col.d)}</b><div class="mt">${col.kind !== 'x' && myCells(c, col.d).length ? fill : '<span class="sub">이 날은 입력할 칸이 없습니다.</span>'}</div><p class="sub">결강·보강 처리는 대표 교사(${esc(c.teacher_name)})나 관리자가 합니다.</p>`;
+  else if (col.kind === 'x') body = `<b>${dlabel(col.d)} 결강</b> <span class="sub">${esc(col.ch.reason || '사유 없음')} · 보강 미정</span>
       ${mk(col.ch, '보강 날짜 저장')}
       <div class="mt"><button type="button" class="small danger" data-a="undoCancel" data-id="${col.ch.id}">결강 취소 (원래대로)</button></div>`;
   else if (col.kind === 'm') body = `<b>${dlabel(col.d)} 보강</b> <span class="sub">${dlabel(col.ch.orig_date)} 결강분 · ${esc(col.ch.reason || '사유 없음')}</span>
@@ -1488,11 +1505,11 @@ function attGrid(c, editable) {
       ${datePanel(c)}` : ''}
     <div class="attwrap"><table class="att"><thead>
       <tr><th class="c1" rowspan="${ns > 1 ? 2 : 1}">학번</th><th class="c2" rowspan="${ns > 1 ? 2 : 1}">이름</th>${dcs.map(head).join('')}</tr>
-      ${ns > 1 ? `<tr class="r2">${cols.map(([d, i, k]) => `<th class="k${k}">${perLabels(d)[i - 1]}</th>`).join('')}</tr>` : ''}</thead>
+      ${ns > 1 ? `<tr class="r2">${cols.map(([d, i, k]) => `<th class="k${k}">${isTeamC(c) && dayCells(S, c, d)[i - 1] ? esc(dayCells(S, c, d)[i - 1].t) : perLabels(d)[i - 1]}</th>`).join('')}</tr>` : ''}</thead>
       <tbody>${ros.map((s) => `<tr><td class="c1">${hakbun(s)}</td><td class="c2${editable ? ' rowfill' : ''}" ${editable ? `data-a="attRow" data-id="${c.id}" data-s="${s.id}" title="이 학생의 빈칸을 고른 표시로 모두 채우기"` : ''}>${esc(s.name)}</td>${cols.map(([d, i, k]) => {
         if (k === 'x') return '<td class="kx">–</td>';
         const m = ATT.get(attKey(c.id, s.id, d, i)) || '';
-        return `<td>${editable ? `<button type="button" class="${markCls(m)}" data-a="att" data-id="${c.id}" data-s="${s.id}" data-d="${d}" data-i="${i}">${esc(m)}</button>` : `<span class="ro ${markCls(m)}">${esc(m)}</span>`}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+        return `<td>${editable && canCell(c, d, i) ? `<button type="button" class="${markCls(m)}" data-a="att" data-id="${c.id}" data-s="${s.id}" data-d="${d}" data-i="${i}">${esc(m)}</button>` : `<span class="ro${editable ? ' lock' : ''} ${markCls(m)}">${esc(m)}</span>`}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 async function saveAtt(courseId, items) {       // 화면을 먼저 바꾸고 저장, 실패하면 되돌림
   const before = items.map((it) => [attKey(courseId, it.s, it.d, it.slot), ATT.get(attKey(courseId, it.s, it.d, it.slot))]);
@@ -2211,7 +2228,7 @@ const A = {
   clearMakeup: (el) => { if (confirm('보강일을 없애고 "보강 미정"으로 둘까요? 보강일의 출석 표시는 지워집니다.')) run(async () => { await api('as_set_makeup', { p_change: +el.dataset.id, p_new: null }); view.dateSel = ''; await refresh(); }, '보강 미정으로 바꿨습니다.'); },
   attRow: (el) => {            // 학생 이름을 누르면 그 학생 줄의 빈칸을 고른 표시로 채움 ('지우기'를 골랐으면 줄 전체 지움)
     const c = courseById(+el.dataset.id), sid = +el.dataset.s, items = [];
-    const cells = c.dates.flatMap((d) => Array.from({ length: slotsOf(c) }, (_, i) => [d, i + 1]));
+    const cells = c.dates.flatMap((d) => Array.from({ length: slotsOf(c) }, (_, i) => [d, i + 1])).filter(([d, i]) => bulkCell(c, d, i));
     if (view.mark === '') {
       if (!confirm('이 학생의 출석 표시를 모두 지울까요?')) return;
       cells.forEach(([d, i]) => { if (ATT.get(attKey(c.id, sid, d, i))) items.push({ s: sid, d, slot: i, m: '' }); });
@@ -2219,7 +2236,7 @@ const A = {
     if (items.length) saveAtt(c.id, items); else toast(view.mark === '' ? '지울 표시가 없습니다.' : '채울 빈칸이 없습니다.');
   },
   attCol: (el) => { const c = courseById(+el.dataset.id), d = el.dataset.d; if (!view.mark) return toast('먼저 넣을 표시를 골라 주세요.', true);
-    const items = []; rosterOf(c.id).forEach((s) => { for (let i = 1; i <= slotsOf(c); i++) if (!ATT.get(attKey(c.id, s.id, d, i))) items.push({ s: s.id, d, slot: i, m: view.mark }); });
+    const items = []; rosterOf(c.id).forEach((s) => { for (const i of myCells(c, d)) if (!ATT.get(attKey(c.id, s.id, d, i))) items.push({ s: s.id, d, slot: i, m: view.mark }); });
     if (items.length) saveAtt(c.id, items); },
   viewPlan: (el) => { const c = courseById(+el.dataset.id); openModal(`<div class="row" style="justify-content:space-between"><h2>${esc(c.title)} 강의계획서</h2>
       <div style="flex:0 0 auto"><button data-a="printPlan" data-id="${c.id}">인쇄</button> <button data-a="pdfPlan" data-id="${c.id}">PDF 저장</button> <button data-a="close">닫기</button></div></div>
@@ -2235,7 +2252,7 @@ const A = {
     setTimeout(() => { const th = document.querySelector('#modal th.sel'); if (th && th.scrollIntoView) th.scrollIntoView({ inline: 'center', block: 'nearest' }); }, 50); },
   allPresent: async (el) => {
     const c = courseById(+el.dataset.id), d = el.dataset.d, items = [];
-    rosterOf(c.id).forEach((s) => { for (let i = 1; i <= slotsOf(c); i++) if (!ATT.get(attKey(c.id, s.id, d, i))) items.push({ s: s.id, d, slot: i, m: '◯' }); });
+    rosterOf(c.id).forEach((s) => { for (const i of myCells(c, d)) if (!ATT.get(attKey(c.id, s.id, d, i))) items.push({ s: s.id, d, slot: i, m: '◯' }); });
     if (!items.length) return toast('빈칸이 없습니다.');
     await saveAtt(c.id, items); toast(`${c.title}: 빈칸 ${items.length}칸을 출석(◯)으로 채웠습니다.`); render();
   },
