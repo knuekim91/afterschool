@@ -428,7 +428,8 @@ async function refresh() {
   HOME = null;                                   // 학생이 목록 화면에 있을 때: 진행 중인 방과후학교의 내 수강 내역
   if (S.me.role === 'student' && !S.term) {
     const cur = currentTerm(S.terms);
-    if (cur) { try { HOME = normState(await api('as_get_state', { p_term: cur.id })); } catch (e) { HOME = null; } }
+    if (cur) { try { HOME = normState(await api('as_get_state', { p_term: cur.id }));
+      HOME.slots = await api('as_get_course_slots', { p_term: cur.id }).catch(() => []); } catch (e) { HOME = null; } }
   }
   document.title = S.term ? S.term.title : BRAND;
   render();
@@ -782,14 +783,52 @@ function periodText() {
   return s.start_date && s.end_date ? `${s.start_date} ~ ${s.end_date}` : '운영 기간 미정';
 }
 function capText(c) { return `${c.enrolled}${c.capacity ? ' / ' + c.capacity : ''}명`; }
-function courseMeta(c) {
-  const t = typeOf(c.type_code);
-  return `<span class="tag">${esc(t.name)} ${daysText(c)}</span>${c.period ? ` ${esc(c.period)} ·` : ''} ${esc(c.teacher_name)} 선생님 · ${esc(c.room || '강의실 미정')} · ${c.grades.join(',')}학년 · ${capText(c)}`;
+function courseMeta(c, X = S) {
+  const t = typeOf(c.type_code), sl = slotsIn(X, c);
+  const who = sl.length ? sl.map((x) => `${esc(x.subject)} ${esc(x.teacher_name)}`).join(', ') : esc(c.teacher_name);
+  return `<span class="tag">${esc(t.name)} ${daysText(c)}</span>${c.period ? ` ${esc(c.period)} ·` : ''} ${who} 선생님 · ${esc(c.room || '강의실 미정')} · ${c.grades.join(',')}학년 · ${capText(c)}`;
 }
 
 /* ---------------------------------------------------------------- 학생 */
+// 팀티칭 강좌의 과목 줄 (상태 X 기준: 목록 화면은 HOME, 강좌 화면은 S)
+const slotsIn = (X, c) => ((X && X.slots) || []).filter((x) => x.course_id === c.id).sort((a, b) => a.seq - b.seq);
+const teamTeachers = (X, c) => { const n = [...new Set(slotsIn(X, c).map((x) => x.teacher_name))]; return n.length ? n.join(', ') : c.teacher_name; };
+// 그날 수업하는 과목 [{t 과목, s 강사, p 교시}] (캘린더 calItems 와 같은 규칙, 교시 순). 팀티칭이 아니면 빈 배열
+function teamDay(X, c, d) {
+  const pick = (dt) => { const wd = isodowOf(dt); return slotsIn(X, c).flatMap((x) => {
+    const has = x.date_periods && Object.keys(x.date_periods).length;
+    if (!(x.days || []).includes(wd) || (has && !x.date_periods[dt])) return [];
+    return [{ t: x.subject, s: x.teacher_name, p: (has && x.date_periods[dt]) || (x.day_periods && x.day_periods[wd]) || x.period || '' }]; }); };
+  const mk = (X.changes || []).find((x) => x.course_id === c.id && x.new_date === d);   // 보강일은 원래 수업일의 과목을 따름
+  let out = pick(d); if (!out.length && mk) out = pick(mk.orig_date);
+  const first = (x) => Math.min(99, ...periodSet(x.p));
+  return out.sort((a, b) => first(a) - first(b));
+}
+// 팀티칭 강좌가 있으면 날짜별 과목으로 주마다 한 줄씩 (과목 구성이 같은 이웃한 주는 합침)
+function teamTimetable(X, cs) {
+  const weeks = new Map();
+  [...new Set(cs.flatMap((c) => c.dates))].sort().forEach((d) => {
+    const wd = isodowOf(d); if (wd > 5) return;
+    const m = toDate(d); m.setDate(m.getDate() - wd + 1);
+    const k = fmt(m); if (!weeks.has(k)) weeks.set(k, {}); weeks.get(k)[wd] = d;
+  });
+  const cellOf = (d) => cs.filter((c) => c.dates.includes(d)).map((c) => {
+    const it = teamDay(X, c, d), room = esc(c.room || '강의실 미정');
+    return it.length ? it.map((x) => `<div style="margin-bottom:6px"><b>${esc(x.t)}</b><span>${esc(x.p)}</span><span>${room} · ${esc(x.s)}</span></div>`).join('')
+      : `<div style="margin-bottom:6px"><b>${esc(c.title)}</b><span>${esc(typeOf(c.type_code).name)}${c.period ? ' · ' + esc(c.period) : ''}</span><span>${room} · ${esc(c.teacher_name)}</span></div>`;
+  }).join('');
+  const rows = [];
+  weeks.forEach((w) => {
+    const h = [1, 2, 3, 4, 5].map((i) => (w[i] ? cellOf(w[i]) : '')), last = rows[rows.length - 1];
+    if (last && last.h.join('|') === h.join('|')) h.forEach((_, i) => { if (w[i + 1]) last.d[i].push(w[i + 1]); });
+    else rows.push({ h, d: [1, 2, 3, 4, 5].map((i) => (w[i] ? [w[i]] : [])) });
+  });
+  return `<div class="scroll"><table class="week"><thead><tr>${[1, 2, 3, 4, 5].map((d) => `<th>${DAY[d]}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((r) => `<tr>${r.h.map((h, i) => (h ? `<td class="on"><span class="sub">${r.d[i].map(md).join(', ')}</span>${h}</td>` : '<td><span class="none">비어 있음</span></td>')).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
 /* 월~금 주간 시간표: 신청(지정)된 강좌가 요일 칸에 표시됩니다 */
-function timetable(myCourses) {
+function timetable(myCourses, X) {
+  if (myCourses.some((c) => c.dates.length && slotsIn(X, c).length)) return teamTimetable(X, myCourses);
   const cell = (d) => {
     const list = myCourses.filter((x) => x.days.includes(d));   // 같은 요일에 여러 강좌(예: 1·2교시, 3·4교시)면 모두 표시
     return list.length ? `<td class="on">${list.map((c) => `<div style="margin-bottom:6px"><b>${esc(c.title)}</b><span>${esc(typeOf(c.type_code).name)}${c.period ? ' · ' + esc(c.period) : ''}</span><span>${esc(c.room || '강의실 미정')} · ${esc(c.teacher_name)}</span></div>`).join('')}</td>`
@@ -818,11 +857,11 @@ function myAttView(X) {
       const all = ms.filter(Boolean), same = all.length && all.every((m) => m === all[0]) && all.length === ns;
       const cls = !all.length ? (d > today ? 'ft' : 'no') : same ? markCls(all[0]) : all.includes('/') ? 'm-x' : 'm-t';
       const txt = !all.length ? (d > today ? '예정' : '미입력') : same ? all[0] : ms.map((m) => m || '·').join(' ');
-      return `<div class="ad ${cls}"><small>${md(d)}(${dow(d)})${mk.has(d) ? ' 보강' : ''}</small><b>${esc(txt)}</b></div>`;
+      return `<div class="ad ${cls}"><small>${md(d)}(${dow(d)})${mk.has(d) ? ' 보강' : ''}</small><b>${esc(txt)}</b>${teamDay(X, c, d).map((x) => `<small>${esc(x.t)}</small>`).join('')}</div>`;
     }).join('');
     const rate = o + x ? Math.round((o / (o + x)) * 100) : null;
     return `<div class="mya"><div class="hd"><span class="t">${esc(c.title)}</span>
-        <span class="sub">${esc(typeOf(c.type_code).name)} · ${daysText(c)} · ${esc(c.teacher_name)} 선생님</span>
+        <span class="sub">${esc(typeOf(c.type_code).name)} · ${daysText(c)} · ${esc(teamTeachers(X, c))} 선생님</span>
         <span class="rt">${rate === null ? '<span class="tag">기록 없음</span>' : `<span class="tag ${rate >= 80 ? 'ok' : rate >= 50 ? 'warn' : 'bad'}">출석률 ${rate}%</span>`}
           <span class="sub">출석 ${o} · 결석 ${x}${etc ? ` · 기타 ${etc}` : ''}${ns > 1 ? ' (교시 기준)' : ''}</span></span></div>
       ${rate === null ? '' : `<div class="bar"><i style="width:${rate}%"></i></div>`}
@@ -840,7 +879,7 @@ function homeView() {
         <span class="sub">${HOME.term.start_date} ~ ${HOME.term.end_date}</span></div>
       <button class="pri" data-a="term" data-id="${HOME.term.id}">들어가기 →</button></div>
     ${todayCard(HOME)}<h3>내 수강 강좌</h3>
-    ${cs.length ? timetable(cs) + cs.map((c) => `<div class="course"><div><div class="t">${esc(c.title)}</div><div class="sub">${courseMeta(c)}</div></div></div>`).join('')
+    ${cs.length ? timetable(cs, HOME) + cs.map((c) => `<div class="course"><div><div class="t">${esc(c.title)}</div><div class="sub">${courseMeta(c, HOME)}</div></div></div>`).join('')
                 : '<p class="sub">이 방과후학교에서 수강 중인 강좌가 없습니다.</p>'}
     ${myAttView(HOME).replace('<div class="card">', '<div class="inner">')}</div>`;
 }
@@ -872,7 +911,7 @@ function studentView() {
 
   let html = todayCard(S) + `<div class="card"><h2>내 수강 강좌</h2>
     <p class="sub">운영 기간: ${periodText()} · 수강신청: ${open ? '<b>진행 중</b>' : '마감(신청 기간 아님)'}</p>
-    ${timetable(myCourses)}
+    ${timetable(myCourses, S)}
     ${myCourses.length ? myCourses.map((c) => item(c, true)).join('') : '<p>아직 신청한 강좌가 없습니다.</p>'}</div>`;
   html += myAttView(S);
   html += `<div class="card"><h2>개설 강좌 (${me.grade}학년)</h2>
@@ -899,11 +938,15 @@ function todayCard(X) {
   const off = ch.filter((x) => ids.has(x.course_id) && x.orig_date === t && !ids.get(x.course_id).dates.includes(t));
   let next = null; cs.forEach((c) => c.dates.forEach((d) => { if (d > t && (!next || d < next.d)) next = { d, c }; }));
   const line = (c) => `<span>${esc(c.period || '')}</span><span>📍 ${esc(c.room || '강의실 미정')}</span><span>${esc(c.teacher_name)} 선생님</span>`;
-  const body = todays.map((c) => `<div class="tc"><b>${esc(c.title)}</b>${mk.has(c.id) ? '<span class="tag warn">보강 수업</span>' : ''}<span class="sp"></span>${line(c)}</div>`).join('')
+  const todayLines = (c) => { const it = teamDay(X, c, t);
+    return it.length ? it.map((x) => [x.t, { ...c, period: x.p, teacher_name: x.s }]) : [[c.title, c]]; };
+  const body = todays.flatMap((c) => todayLines(c).map(([title, v]) => `<div class="tc"><b>${esc(title)}</b>${mk.has(c.id) ? '<span class="tag warn">보강 수업</span>' : ''}<span class="sp"></span>${line(v)}</div>`)).join('')
     + off.map((x) => { const c = ids.get(x.course_id); return `<div class="tc off"><b>${esc(c.title)}</b><span class="tag bad">오늘 결강</span><span class="sp"></span><span>${x.new_date ? `보강: ${dlabel(x.new_date)}` : '보강일은 추후 안내'}</span></div>`; }).join('');
+  const nextText = (n) => { const it = teamDay(X, n.c, n.d);
+    return it.length ? it.map((x) => `${esc(x.p)} ${esc(x.t)}(${esc(x.s)})`).join(', ') : `${esc(n.c.title)}${n.c.period ? ' · ' + esc(n.c.period) : ''}`; };
   return `<div class="today"><h3>📅 오늘의 수업 <span class="sub">${dlabel(t)}</span></h3>
     ${body || '<div class="tc"><span>오늘은 방과후 수업이 없습니다.</span></div>'}
-    ${next ? `<p class="sub" style="margin:8px 2px 0">다음 수업: <b>${dlabel(next.d)}</b> ${esc(next.c.title)}${next.c.period ? ' · ' + esc(next.c.period) : ''} · ${esc(next.c.room || '')}</p>` : ''}</div>`;
+    ${next ? `<p class="sub" style="margin:8px 2px 0">다음 수업: <b>${dlabel(next.d)}</b> ${nextText(next)} · ${esc(next.c.room || '')}</p>` : ''}</div>`;
 }
 // 학생: 수강 확인서
 function certHtml(X) {
@@ -913,7 +956,7 @@ function certHtml(X) {
     const ns = slotsOf(c), h = sessHours(c), past = c.dates.filter((d) => d <= t); let o = 0, x = 0;
     past.forEach((d) => { for (let k = 1; k <= ns; k++) { const m = att.get(`${c.id}|${d}|${k}`); if (m === '◯') o++; else if (m === '/') x++; } });
     const n = c.dates.length;
-    return `<tr><td class="c">${i + 1}</td><td class="l">${esc(c.title)}<br><span style="font-size:9pt">(${esc(typeOf(c.type_code).name)})</span></td><td class="c">${esc(c.teacher_name)}</td>
+    return `<tr><td class="c">${i + 1}</td><td class="l">${esc(c.title)}<br><span style="font-size:9pt">(${esc(typeOf(c.type_code).name)})</span></td><td class="c">${esc(teamTeachers(X, c))}</td>
       <td class="c">${n ? `${c.dates[0].slice(5).replace('-', '.')} ~ ${c.dates[n - 1].slice(5).replace('-', '.')}` : '–'}</td>
       <td class="c">${past.length} / ${n}회</td><td class="c">${Math.round(past.length * h * 10) / 10} / ${Math.round(n * h * 10) / 10}</td>
       <td class="c">${o + x ? Math.round((o / (o + x)) * 100) + '%' : '–'}</td></tr>`;
