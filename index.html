@@ -126,6 +126,9 @@
   .crumb span { font-size:19px; color:var(--main-d); }
   .hero { background:var(--grad); color:#fff; border-radius:18px; padding:22px 22px; margin-bottom:16px;
           box-shadow:0 8px 24px rgba(76,51,153,.22); }
+  .hero .guide { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:12px; font-size:16px; }
+  .hero .guide a { background:#fff; color:var(--main-d); border-radius:20px; padding:7px 18px; font-weight:700; text-decoration:none; white-space:nowrap; }
+  .hero .guide a:hover { background:var(--soft); }
   .hero h2 { font-size:24px; margin:0; } .hero p { margin:0; opacity:.92; }
   .yearwrap { display:flex; gap:16px; align-items:flex-start; }
   .yearwrap .terms { flex:1; min-width:0; }
@@ -789,6 +792,14 @@ function budgetView() {
       <div class="row" style="gap:8px;margin-bottom:12px">${tab('plan', '예산 편성')}${tab('exec', '예산 집행')}${tab('sweep', '남은예산털기')}</div>
       ${body}</div>`;
 }
+// 선생님 안내서: 해당 방과후학교(term)가 끝나는 날까지 환영 문구 아래에 보임. 새 안내서는 파일을 올리고 아래 값만 바꾸면 됨
+const GUIDE = { term: 1, name: '2026 겨울방학 방과후학교', file: 'guide-2026-winter.pdf' };
+function guideNote() {
+  const t = S.terms.find((x) => x.id === GUIDE.term), today = todayStr();
+  if (S.me.role !== 'teacher' || !t || (t.end_date && today > t.end_date)) return '';
+  const on = t.start_date && today >= t.start_date;
+  return `<div class="guide"><span>${GUIDE.name}가 ${on ? '진행 중입니다' : '곧 진행됩니다'}. 안내서를 읽어주세요.</span><a href="${GUIDE.file}" target="_blank" rel="noopener">📖 안내서</a></div>`;
+}
 function termsView() {
   const me = S.me, adm = isAdmin();
   const years = [...new Set(S.terms.map(yearOf))].sort((a, b) => a - b);
@@ -798,7 +809,7 @@ function termsView() {
   }
   const shown = S.terms.filter((t) => yearOf(t) === yearSel);
   const period = (t) => (t.start_date && t.end_date ? `${t.start_date} ~ ${t.end_date}` : '운영 기간 미정');
-  return `<div class="hero"><h2 class="disp">${esc(me.name)}${me.role === 'teacher' ? ' 선생님' : ' 학생'}, 환영합니다!</h2></div>
+  return `<div class="hero"><h2 class="disp">${esc(me.name)}${me.role === 'teacher' ? ' 선생님' : ' 학생'}, 환영합니다!</h2>${guideNote()}</div>
     <div class="yearwrap"><nav class="years" aria-label="학년도 선택">${years.map((y) => `<button data-a="year" data-v="${y}" class="${y === yearSel ? 'on' : ''}"><span class="disp">${y}</span><small>학년도 · ${S.terms.filter((t) => yearOf(t) === y).length}개</small></button>`).join('')}</nav>
     <div class="terms">${(me.budget_mgr || me.is_manager || me.is_super) ? `<button class="term" data-a="budOpen"><span class="tt disp">예산 담당자</span><span class="sub">예산 편성 · 예산 집행 · 사업별 집행률</span><br><span class="go2">들어가기 →</span></button>` : ''}${shown.map((t) => `<button class="term" data-a="term" data-id="${t.id}">
         <span class="tt disp">${esc(t.title)}</span><span class="sub">${period(t)}</span><br>
