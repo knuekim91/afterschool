@@ -1808,9 +1808,13 @@ function letterEditForm() {
       <div class="row"><div><label>담당부서</label>${inp('dept', L.dept)}</div><div><label>전화번호</label>${inp('tel', L.tel)}</div></div>
       <p><button class="pri">저장</button> <button type="button" data-a="letterReset">기본 문구로 되돌리기</button></p></form>`;
 }
+/* 세부 운영 계획서 양식 지침 (2026-12-29 담당 부장 확정 — 바꾸지 말 것)
+   1) 제목 연도는 방과후학교 이름의 연도(학년도)를 쓴다. 시작일이 다음 해여도 '2026년 겨울방학'이면 2026
+   2) 프로그램명에는 강좌명만 쓴다. (금공반) 같은 유형 이름은 붙이지 않는다
+   3) 지도 교사에는 이름만 쓴다. (인) 은 붙이지 않는다 */
 function planHtml(c) {
-  const t = typeOf(c.type_code), h = c.hours ?? hoursOf(c.period), n = allDates(c).length;
-  const year = (S.term.start_date || c.dates[0] || String(new Date().getFullYear())).slice(0, 4);
+  const h = c.hours ?? hoursOf(c.period), n = allDates(c).length;
+  const year = yearOf(S.term);
   const span = n ? `${allDates(c)[0].replace(/-/g, '.')} ~ ${allDates(c)[n - 1].replace(/-/g, '.')}` : periodText();
   const mk = new Map(changesOf(c.id).filter((x) => x.new_date && !x.extra).map((x) => [x.new_date, x]));
   const list = [...c.dates.map((d) => [d, mk.get(d), c.contents[d]]), ...(c.extras || []).map((x) => [x.new_date, x, x.content])].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
@@ -1818,8 +1822,8 @@ function planHtml(c) {
                  : '<tr><td class="c" colspan="3">등록된 강의 날짜가 없습니다.</td></tr>';
   return `<section class="sheet plan"><h2>${year} 방과후학교 프로그램별 세부 운영 계획서</h2>
     <table><colgroup><col style="width:15%"><col style="width:30%"><col style="width:13%"><col style="width:8%"><col style="width:12%"><col style="width:22%"></colgroup><tbody>
-      <tr><th rowspan="2">프로그램명</th><td rowspan="2">${esc(c.title)}<br><span style="font-size:9pt">(${esc(t.name)})</span></td><th>수업 장소</th><td colspan="3">${esc(c.room)}</td></tr>
-      <tr><th>지도 교사</th><td colspan="3">${esc(c.teacher_name)} (인)</td></tr>
+      <tr><th rowspan="2">프로그램명</th><td rowspan="2">${esc(c.title)}</td><th>수업 장소</th><td colspan="3">${esc(c.room)}</td></tr>
+      <tr><th>지도 교사</th><td colspan="3">${esc(c.teacher_name)}</td></tr>
       <tr><th>대상</th><td>${esc(c.target || c.grades.join(',') + '학년')}</td><th>수준</th><td>${esc(c.level)}</td><th>교재명</th><td>${esc(c.textbook)}</td></tr>
       <tr><th>수업 목표</th><td class="l" colspan="5">${esc(c.goals)}</td></tr>
       <tr><th>운영 계획</th><td class="l" colspan="5">• 회당(${h}시간), 총 ${n}회차, 총 ${Math.round(n * h * 10) / 10}시간
