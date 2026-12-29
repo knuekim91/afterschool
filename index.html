@@ -165,6 +165,11 @@
   .course-box .chk-big input { width:18px; height:18px; margin:0; }
   .auto-chk { display:flex; align-items:center; gap:8px; margin:8px 0; font-size:14px; color:var(--sub); cursor:pointer; }
   .auto-chk input { width:auto; height:auto; margin:0; flex:none; }
+  .course-box .saved { font-size:13px; color:var(--sub); margin:0 0 4px 26px; }
+  .course-box.dirty { border-color:var(--warn); background:#fff8f1; }
+  .unsaved { position:sticky; top:8px; z-index:5; display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:space-between;
+             border:1px solid var(--warn); background:#fbeee4; color:var(--warn); border-radius:12px; padding:10px 14px; margin:10px 0; font-weight:600; }
+  .state { display:flex; gap:8px 18px; flex-wrap:wrap; align-items:center; border:1px solid var(--line); border-radius:12px; background:#fcfbff; padding:10px 14px; margin:10px 0; }
   .course-box .row { margin-top:4px; }
   .course-box .sub { margin:8px 0 0; }
   .pal { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:8px 0; }
@@ -422,6 +427,7 @@ function currentTerm(terms) {
               .sort((x, y) => (x.start_date < y.start_date ? 1 : -1))[0] || null;
 }
 async function refresh() {
+  AUD = null;   // 변경 기록도 방금 바꾼 내용이 보이도록 다시 불러옴
   PAY = null;   // 수당 지급표는 강좌·시간표가 바뀔 수 있으니 다시 불러옴
   S = await api('as_get_state', { p_term: termId });
   S.slots = termId ? await api('as_get_course_slots', { p_term: termId }).catch(() => []) : [];   // 팀티칭 강사별 과목·요일·교시
@@ -452,7 +458,7 @@ function downloadCsv(name, rows) {
   a.download = name; document.body.appendChild(a); a.click(); a.remove();
 }
 function openModal(html) { $('#modalBox').innerHTML = html; $('#modal').classList.remove('hidden'); }
-function closeModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; view.detailId = null; }
+function closeModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; view.detailId = null; view.hrStu = null; }
 function doPrint(html) { $('#print').innerHTML = html; window.print(); }
 function loadScript(src) { return new Promise((ok, no) => { const e = document.createElement('script'); e.src = src; e.onload = ok; e.onerror = () => no(new Error('PDF 도구를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.')); document.head.appendChild(e); }); }
 // 여러 장의 문서(.sheet)를 하나의 PDF 파일로 저장합니다. 출석부는 가로, 강의계획서는 세로 A4.
@@ -490,6 +496,41 @@ function render() {
   if (!S.term) { app.innerHTML = headerView() + `<main>${budgetOn ? budgetView() : termsView()}</main>`; return; }
   app.innerHTML = headerView() + `<main><div class="crumb"><button data-a="terms">← 방과후학교 목록으로</button><span class="disp">${esc(S.term.title)}</span></div>${S.me.role === 'student' ? studentView() : teacherView()}</main>`;
   if (view.detailId && courseById(view.detailId)) openModal(detailView(courseById(view.detailId)));
+  else if (view.hrStu && R && R.students.some((x) => x.id === view.hrStu)) openModal(hrEnrollView(view.hrStu));
+  setDraftApply();
+}
+/* Setup: 저장하지 않은 변경 지키기 — 화면이 다시 그려져도 입력값을 유지하고, 저장 전임을 알림 */
+let DRAFT = {};                                             // { 칸 이름: 값 }  저장 전 입력값
+const setForm = () => document.querySelector('form[data-f="settings"]');
+const isPt = (n) => /^pt\d/.test(n);                        // 교시별 시간 칸은 [확정] 으로 따로 저장
+const draftKeys = (pt) => Object.keys(DRAFT).filter((n) => isPt(n) === pt);
+function draftClear(pt) { draftKeys(pt).forEach((n) => delete DRAFT[n]); }
+function setDraftRead() {
+  const f = setForm(); if (!f) return;
+  DRAFT = {};
+  [...f.elements].forEach((el) => {
+    if (!el.name) return;
+    if (el.type === 'checkbox') { if (el.checked !== el.defaultChecked) DRAFT[el.name] = el.checked; }
+    else if (el.value !== el.defaultValue) DRAFT[el.name] = el.value;
+  });
+  setDraftMark();
+}
+function setDraftApply() {
+  const f = setForm(); if (!f) return;
+  Object.entries(DRAFT).forEach(([n, v]) => { const el = f.elements[n]; if (el) { if (el.type === 'checkbox') el.checked = v; else el.value = v; } });
+  setDraftMark();
+}
+function setDraftMark() {
+  const f = setForm(), a = draftKeys(false).length, b = draftKeys(true).length;
+  f.querySelector('#unsaved').classList.toggle('hidden', !a);
+  f.querySelector('#unsavedPt').classList.toggle('hidden', !b);
+  f.querySelectorAll('.course-box[data-names]').forEach((x) => x.classList.toggle('dirty', x.dataset.names.split(',').some((n) => n in DRAFT)));
+}
+// 저장 전 변경이 있으면 나가기 전에 확인 (취소하면 false)
+function leaveSettings() {
+  if (!Object.keys(DRAFT).length) return true;
+  if (!confirm('Setup에서 바꾼 내용이 아직 저장되지 않았습니다.\n저장하지 않고 나갈까요?')) return false;
+  DRAFT = {}; return true;
 }
 function setupView() {
   return `<div class="stage"><div class="login"><h2 class="disp">설정이 필요합니다</h2>
@@ -1150,25 +1191,31 @@ function payView() {
       <tr style="background:#ece9f6"><td colspan="3"><b>최종 합계</b></td><td class="nowrap"><b>${total.lessons}회 · ${total.hours}시간</b></td><td class="nowrap"><b>${money(total.amount)}</b></td><td></td></tr>
       </tbody></table></div>` : '<p>이 방과후학교에 개설된 강좌가 없습니다.</p>'}</div>`;
 }
-let AUD = null;   // { key, rows }  변경 기록 캐시 (학기별)
+let AUD = null;   // { key, rows }  변경 기록 캐시 (학기·보기별)
+let audKind = 'all';
+const AUD_KINDS = [['all', '전체'], ['enroll', '수강 변경만'], ['hr', '담임이 바꾼 것만']];
+const audTime = (v) => new Date(v).toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 16);   // 서버 시각(UTC) → 한국 시각
 function auditView() {
-  if (!AUD || AUD.key !== termId) {
-    if (!AUD || AUD.key !== termId) {
-      AUD = { key: termId, rows: null };
-      api('as_get_audit', { p_term: termId, p_limit: 300 })
-        .then((rows) => { AUD = { key: termId, rows: rows || [] }; render(); })
-        .catch((e) => { AUD = { key: termId, rows: [], err: e.message }; render(); });
+  const key = `${termId}|${audKind}`;
+  if (!AUD || AUD.key !== key || !AUD.rows) {
+    if (!AUD || AUD.key !== key) {
+      const mine = AUD = { key, rows: null };
+      api('as_get_audit', { p_term: termId, p_limit: 300, p_kind: audKind })
+        .then((rows) => { mine.rows = rows || []; })
+        .catch((e) => { mine.rows = []; mine.err = e.message; })
+        .then(() => { if (AUD === mine && tab === 'audit') render(); });
     }
     return '<div class="card"><h2>변경 기록</h2><p>불러오는 중…</p></div>';
   }
   const rows = AUD.rows;
   return `<div class="card"><div class="row" style="justify-content:space-between"><h2>변경 기록</h2>
       <button class="small" data-a="auditReload">새로고침</button></div>
-    <p class="sub">수강신청·취소, 학생 지정, 출석 입력, 결강·보강, 대기 자동 신청 등 모든 변경이 최근 것부터 300건까지 보입니다.</p>
+    <p class="sub">수강신청·취소, 학생 지정, 출석 입력, 결강·보강, 대기 자동 신청 등 변경 내용이 최근 것부터 300건까지 보입니다. 시각은 한국 시각입니다.</p>
+    <div class="pal">${AUD_KINDS.map(([k, n]) => `<button data-a="audKind" data-v="${k}" class="${audKind === k ? 'on' : ''}">${n}</button>`).join('')}</div>
     ${AUD.err ? `<p class="tag bad">${esc(AUD.err)}</p>` : ''}
     ${rows.length ? `<div class="scroll"><table><thead><tr><th>시각</th><th>누가</th><th>강좌</th><th>학생</th><th>내용</th></tr></thead><tbody>
-      ${rows.map((r) => `<tr><td class="nowrap">${esc(String(r.at).slice(0, 16).replace('T', ' '))}</td><td class="nowrap">${esc(r.who || '')}</td>
-        <td>${esc(r.course || '')}</td><td class="nowrap">${esc(r.student || '')}</td><td>${esc(r.action)}${r.detail ? ' <span class="sub">' + esc(r.detail) + '</span>' : ''}</td></tr>`).join('')}
+      ${rows.map((r) => `<tr><td class="nowrap">${esc(audTime(r.at))}</td><td class="nowrap">${esc(r.who || '')}</td>
+        <td>${esc(r.course || '')}</td><td class="nowrap">${esc(r.student || '')}</td><td>${/^담임 /.test(r.action) ? `<span class="tag">${esc(r.action)}</span>` : esc(r.action)}${r.detail ? ' <span class="sub">' + esc(r.action === '강좌 상태 변경' ? STATUS[r.detail] || r.detail : r.detail) + '</span>' : ''}</td></tr>`).join('')}
       </tbody></table></div>` : '<p>기록이 없습니다.</p>'}</div>`;
 }
 /* ---------------------------------------------------------------- 교사 */
@@ -1239,9 +1286,23 @@ function teacherView() {
   const body = { cal: calView, pay: payView, audit: auditView, dash: dashView, my: myCoursesView, hr: homeroomView, att: attAllView, plan: planAllView, all: allCoursesView, letter: letterView, cls: classView, people: peopleView, set: settingsView }[tab]();
   return `<div class="tabs">${tabs.map(([k, n]) => `<button data-a="tab" data-v="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>${body}`;
 }
-function statusTag(c) {
-  const cls = c.status === 'open' ? 'ok' : c.status === 'closed' ? 'warn' : 'bad';
-  return `<span class="tag ${cls}">${STATUS[c.status]}</span>`;
+// 강좌 상태를 실제로 신청이 되는지까지 따져서 표시: 유형(교사 지정)과 학기 전체 수강신청 열림 여부를 함께 봅니다
+function statusInfo(c) {
+  if (c.status === 'cancelled') return ['bad', '폐강'];
+  const byTeacher = typeOf(c.type_code).assign_only;
+  if (c.status === 'closed') return ['warn', byTeacher ? '교사 지정 · 마감' : '신청 마감'];
+  if (byTeacher) return ['', '교사 지정'];
+  return S.term.enroll_open ? ['ok', '신청 가능'] : ['warn', '수강신청 닫힘'];
+}
+function statusTag(c) { const [cls, text] = statusInfo(c); return `<span class="tag ${cls}">${text}</span>`; }
+// 지금 무엇이 열려 있는지 한눈에 (전체 강좌 화면)
+function stateBar() {
+  const t = S.term, co = courseOpenNow(t), per = t.course_open_from && t.course_open_to ? ` <span class="sub">(${md(t.course_open_from)} ~ ${md(t.course_open_to)})</span>` : '';
+  return `<div class="state"><span>학생 수강신청 <span class="tag ${t.enroll_open ? 'ok' : 'warn'}">${t.enroll_open ? '열림' : '현재 닫힘'}</span></span>
+    <span>교사 강좌 개설·수정 <span class="tag ${co ? 'ok' : 'warn'}">${co ? '허용' : '현재 막힘'}</span>${per}</span>
+    ${isSuper() ? '<button class="small" data-a="tab" data-v="set">Setup에서 바꾸기</button>' : ''}</div>
+    <p class="sub"><b>교사 지정</b> 강좌는 학생이 직접 신청할 수 없고, 담당 교사·담임·관리자가 학생을 넣습니다.
+      <b>[신청 마감]</b>을 누르면 그 강좌는 학생과 담임의 새 신청이 막힙니다. (담당 교사·관리자의 학생 지정은 계속 가능, 기존 수강생은 유지)</p>`;
 }
 function myCoursesView() {
   const cs = S.courses.filter((c) => c.teacher_id === S.me.id || teachesIn(c));   // 팀티칭으로 함께 맡은 강좌도 보임
@@ -1255,7 +1316,7 @@ function myCoursesView() {
       <div class="nowrap"><button class="small" data-a="printPlan" data-id="${c.id}">계획서 인쇄</button>
         <button class="small" data-a="detail" data-id="${c.id}">명단·출석부</button>
         ${ownsCourse(c) ? `<button class="small" data-a="courseEdit" data-id="${c.id}" ${canEdit ? '' : 'disabled'}>수정</button>
-        <button class="small danger" data-a="courseDel" data-id="${c.id}">삭제</button>` : '<span class="tag">팀티칭 강사</span>'}</div></div>`).join('')
+        <button class="small danger" data-a="courseDel" data-id="${c.id}" ${canEdit ? '' : 'disabled'}>삭제</button>` : '<span class="tag">팀티칭 강사</span>'}</div></div>`).join('')
       : '<p>개설한 강좌가 없습니다. [+ 강좌 개설]을 눌러 강좌를 만들어 보세요.</p>'}</div>`;
 }
 function allCoursesView() {
@@ -1278,6 +1339,7 @@ function allCoursesView() {
   return `<div class="card"><h2>전체 강좌 현황</h2>
     <p class="sub">강좌 ${S.courses.length}개 · 수강 ${total}건 · 폐강 검토 기준 ${min}명 미만(주황색 표시)
       ${adm ? ' · 정원 조정은 [수정]에서 합니다.' : ''}</p>
+    ${stateBar()}
     <div class="scroll"><table><thead><tr><th>유형</th><th>강좌명</th><th>교사</th><th>강의실</th><th>학년</th><th>인원</th><th>계획서</th><th>상태</th><th></th></tr></thead>
     <tbody>${rows || '<tr><td colspan="9">개설된 강좌가 없습니다.</td></tr>'}</tbody></table></div>
     <div class="mt"><button data-a="csvCourses">강좌 현황 CSV 내려받기</button> <button data-a="printPlans">강의계획서 전체 인쇄</button></div></div>`;
@@ -1426,13 +1488,31 @@ function homeroomView() {
   const none = rows.filter((r) => r.slice(2).every((v) => !v)).length;
   return hrAlerts(key) + `<div class="card"><div class="row" style="justify-content:space-between"><h2>우리 반 — ${S.me.hr_grade}학년 ${S.me.hr_class}반</h2>
       <div style="flex:0 0 auto"><button class="pri" data-a="posterPdf" data-v="${key}">교실 게시용 수강 현황 PDF</button> <button data-a="posterPrint" data-v="${key}">인쇄</button></div></div>
-    <p class="sub">학생 ${rows.length}명 · 미신청 ${none}명 · 학생이 비밀번호를 잊어버리면 [비밀번호 초기화]를 눌러 주세요. 2026으로 돌아가고, 학생이 다시 로그인해 새 비밀번호를 정합니다.</p>
+    <p class="sub">학생 ${rows.length}명 · 미신청 ${none}명 · <b>[수강 관리]</b>에서 우리 반 학생의 수강신청·수강취소를 할 수 있고, 누가 바꿨는지 변경 기록에 남습니다.<br>학생이 비밀번호를 잊어버리면 [비밀번호 초기화]를 눌러 주세요. 2026으로 돌아가고, 학생이 다시 로그인해 새 비밀번호를 정합니다.</p>
     <div class="scroll"><table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}<th></th></tr></thead>
     <tbody>${rows.map((r, i) => expandRows(r).map((cells, k) => `<tr>${cells.map((v) => `<td>${esc(v)}</td>`).join('')}<td class="right nowrap">
-      ${k === 0 ? `<button class="small" data-a="pwReset" data-r="student" data-id="${studs[i].id}" data-n="${esc(studs[i].name)}">비밀번호 초기화</button>` : ''}</td></tr>`).join('')).join('')
+      ${k === 0 ? `<button class="small pri" data-a="hrStu" data-s="${studs[i].id}">수강 관리</button> <button class="small" data-a="pwReset" data-r="student" data-id="${studs[i].id}" data-n="${esc(studs[i].name)}">비밀번호 초기화</button>` : ''}</td></tr>`).join('')).join('')
       || `<tr><td colspan="${head.length + 1}">등록된 학생이 없습니다.</td></tr>`}</tbody></table></div></div>`;
 }
 
+/* 담임: 학생 한 명의 수강신청·취소 창 */
+const attCountOf = (cid, sid) => ((R && R.attendance) || []).filter((x) => x[0] === cid && x[1] === sid && x[4]).length;
+function hrEnrollView(sid) {
+  const s = R.students.find((x) => x.id === sid), on = new Set(R.enrollments.filter((e) => e.student_id === sid).map((e) => e.course_id));
+  const cs = S.courses.filter((c) => c.status !== 'cancelled' && (on.has(c.id) || c.grades.includes(s.grade)));
+  const item = (c) => {
+    const full = c.capacity && c.enrolled >= c.capacity;
+    const act = on.has(c.id) ? `<span class="tag ok">수강 중</span><button class="danger" data-a="hrCancel" data-id="${c.id}" data-s="${sid}">수강취소</button>`
+      : c.status === 'closed' ? '<span class="tag warn">신청 마감</span>' : full ? '<span class="tag warn">정원 마감</span>'
+      : `<button class="pri" data-a="hrEnroll" data-id="${c.id}" data-s="${sid}">수강신청</button>`;
+    return `<div class="course"><div><div class="t">${esc(c.title)}</div><div class="sub">${courseMeta(c)}</div></div><div class="cact">${act}</div></div>`;
+  };
+  const mine = cs.filter((c) => on.has(c.id)), rest = cs.filter((c) => !on.has(c.id));
+  return `<div class="row" style="justify-content:space-between"><h2>${s.number}번 ${esc(s.name)} — 수강 관리</h2><div style="flex:0 0 auto"><button data-a="close">닫기</button></div></div>
+    <p class="sub">여기서 신청·취소한 내용은 선생님 이름과 함께 변경 기록에 남습니다. 요일·교시가 겹치는 강좌는 신청되지 않습니다.</p>
+    <h3>수강 중 (${mine.length})</h3>${mine.map(item).join('') || '<p class="sub">수강 중인 강좌가 없습니다.</p>'}
+    <h3>신청할 수 있는 강좌 (${s.grade}학년)</h3>${rest.map(item).join('') || '<p class="sub">다른 강좌가 없습니다.</p>'}`;
+}
 /* 강좌 상세: 수강생 명단 + 학생 지정 + 출석부 */
 function rosterOf(courseId) {
   const ids = new Map(R.enrollments.filter((e) => e.course_id === courseId).map((e) => [e.student_id, e]));
@@ -2116,6 +2196,8 @@ function settingsView() {
   const s = S.term;
   return `<div class="card"><h2>일정·설정</h2>
     <form data-f="settings">
+      <div id="unsaved" class="unsaved hidden"><span>⚠ 저장되지 않음 — [저장]을 눌러야 적용됩니다.</span><button class="pri">저장</button></div>
+      <div id="unsavedPt" class="unsaved hidden"><span>⚠ 교시별 시간 기준표가 저장되지 않음</span><button type="button" class="pri" data-a="periodSave">시간표 확정</button></div>
       <label>방과후학교 이름</label><input name="title" value="${esc(s.title)}" style="width:100%;max-width:420px">
       <div class="row" style="max-width:420px"><div><label>시작일</label><input name="start_date" type="date" value="${s.start_date || ''}"></div>
         <div><label>종료일</label><input name="end_date" type="date" value="${s.end_date || ''}"></div></div>
@@ -2123,13 +2205,16 @@ function settingsView() {
       <input name="min_students" type="number" min="0" value="${s.min_students}" style="width:120px">
       ${isSuper() ? `<label>수당 1시간 단가 (원, 관리자만 수정)</label>
       <input name="pay_rate" type="text" inputmode="numeric" data-money value="${fmtMoney(s.pay_rate ?? 35000)}" style="width:160px">` : ''}
-      <div class="course-box">
+      <div class="course-box" data-names="course_open,course_open_from,course_open_to">
         <label class="chk-big"><input type="checkbox" name="course_open" ${s.course_open ? 'checked' : ''}> 교사 강좌 개설·수정 허용</label>
+        <p class="saved">현재 적용 중: <b>${courseOpenNow(s) ? '허용' : '막힘'}</b>${s.course_open_from && s.course_open_to ? ' (허용 기간 기준)' : ' (체크값 기준)'}</p>
         <div class="row" style="max-width:420px"><div><label>허용 시작일</label><input name="course_open_from" type="date" value="${s.course_open_from || ''}"></div>
           <div><label>허용 종료일</label><input name="course_open_to" type="date" value="${s.course_open_to || ''}"></div></div>
-        <p class="sub">허용 기간을 넣으면 체크 여부와 관계없이 그 기간 동안만 교사가 강좌를 개설·수정할 수 있고, 기간이 지나면 자동으로 막힙니다. 두 날짜를 모두 비우면 위 체크값을 따릅니다.</p>
+        <p class="sub">허용 기간을 넣으면 체크 여부와 관계없이 그 기간 동안만 교사가 강좌를 개설·수정할 수 있고, 기간이 지나면 자동으로 막힙니다. 두 날짜를 모두 비우면 위 체크값을 따릅니다. 날짜는 <b>시작일과 종료일을 함께</b> 넣어야 합니다. 막힌 동안에는 교사가 강좌를 삭제할 수도 없습니다.</p>
       </div>
-      <div class="course-box"><label class="chk-big"><input type="checkbox" name="enroll_open" ${s.enroll_open ? 'checked' : ''}> 학생 수강신청 열기</label></div>
+      <div class="course-box" data-names="enroll_open"><label class="chk-big"><input type="checkbox" name="enroll_open" ${s.enroll_open ? 'checked' : ''}> 학생 수강신청 열기</label>
+        <p class="saved">현재 적용 중: <b>${s.enroll_open ? '열림' : '닫힘'}</b></p>
+        <p class="sub">'학생 신청' 유형 강좌를 학생이 직접 신청·취소하는 스위치입니다. '교사 지정' 유형은 열어도 학생이 신청할 수 없습니다. 담임 선생님의 신청·취소는 이 스위치와 관계없이 됩니다.</p></div>
       <div class="course-box"><h3 style="margin-top:0">교시별 시간 기준표(시정)</h3>
         <p class="sub"><b>시간을 입력해야 강사가 강의 시간(교시)을 선택할 수 있습니다.</b> 시간을 입력하지 않은 교시는 취소선으로 표시되고 선택할 수 없습니다.<br>여기서 정한 시간이 강좌 교시 칸에 자동으로 붙습니다. 연속된 교시(예: 1·2교시)는 첫 교시 시작 ~ 마지막 교시 끝으로 적힙니다. 비워 둔 교시는 시간 없이 교시만 적힙니다.</p>
         ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => { const [st, en] = (periodTimeOf(n) || '~').split('~'); const [sh, sm] = (st || ':').split(':'), [eh, em] = (en || ':').split(':');
@@ -2160,7 +2245,7 @@ function settingsView() {
       ${shownTypes().map((t) => `<tr><td>${esc(t.name)}</td><td>${daysText(t)}</td><td>${esc(t.period || '')}</td><td>${t.assign_only ? '교사 지정' : '학생 신청'}</td>
         <td>${typeDatesOf(t.code).length ? typeDatesOf(t.code).length + '일' : '<span class="sub">미등록</span>'}</td>
         <td class="right">${isSuper() ? `<button class="small" data-a="typeEdit" data-v="${t.code}">요일·시간 설정</button> ` : ''}<button class="small" data-a="typeDates" data-v="${t.code}">날짜 편집</button>${isSuper() ? ` <button class="small" data-a="typeDel" data-v="${t.code}" style="color:#c0392b">삭제</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
-    <p class="sub">운영 순서: ① 기간 입력 → ② 교사 강좌 개설 → ③ 기초반 학생 지정 → ④ 수강신청 열기 → ⑤ 신청 닫고 [전체 강좌]에서 정원·폐강 조정 → ⑥ 출석부 인쇄</p></div>`;
+    <p class="sub">운영 순서: ① 기간 입력 → ② 교사 강좌 개설 → ③ 기초반 학생 지정 → ④ 수강신청 열기(체크 후 저장) → ⑤ 신청 닫고 [전체 강좌]에서 정원·폐강 조정 → ⑥ 출석부 인쇄</p></div>`;
 }
 
 /* ------------------------------------------------------------------ 동작 */
@@ -2183,13 +2268,13 @@ function typeForm(t, isNew) {
 
 const A = {
   role: (el) => { loginRole = el.dataset.v; render(); },
-  tab: (el) => { tab = el.dataset.v; render(); },
+  tab: (el) => { if (el.dataset.v !== tab && !leaveSettings()) return; tab = el.dataset.v; render(); },
   close: () => closeModal(),
   enter: () => { intro = false; render(); },
   year: (el) => { yearSel = +el.dataset.v; try { sessionStorage.setItem('as_year', yearSel); } catch (e) {} render(); },
   intro: () => { intro = true; render(); },
-  term: (el) => run(async () => { try { history.pushState({ term: +el.dataset.id }, ''); } catch (e) {} setTerm(+el.dataset.id); tab = 'my'; view = { cls: '', listFilter: '', detailId: null, addCls: '', mark: '◯', dateSel: '' }; await refresh(); window.scrollTo(0, 0); }),
-  terms: () => run(async () => { if (!S || !S.term) return; setTerm(null); closeModal(); await refresh(); window.scrollTo(0, 0); }),
+  term: (el) => run(async () => { DRAFT = {}; try { history.pushState({ term: +el.dataset.id }, ''); } catch (e) {} setTerm(+el.dataset.id); tab = 'my'; view = { cls: '', listFilter: '', detailId: null, addCls: '', mark: '◯', dateSel: '' }; await refresh(); window.scrollTo(0, 0); }),
+  terms: () => run(async () => { if (!S || !S.term) return; if (!leaveSettings()) { return; } setTerm(null); closeModal(); await refresh(); window.scrollTo(0, 0); }),
   termDel: () => { if (confirm(`'${S.term.title}'을(를) 삭제할까요?\n강좌가 하나도 없을 때만 삭제됩니다.`)) run(async () => { await api('as_delete_term', { p_id: termId }); setTerm(null); await refresh(); }, '삭제되었습니다.'); },
   periodSave: (el) => {
     const f = el.closest('form'), times = {};
@@ -2203,7 +2288,7 @@ const A = {
       if (st >= en) return toast(`${n}교시: 끝 시간이 시작 시간보다 늦어야 합니다.`, true);
       times[n] = `${st}~${en}`;
     }
-    return run(async () => { await api('as_save_period_times', { p_term: termId, p_times: times }); await refresh(); }, '교시별 시간 기준표(시정)를 저장했습니다.');
+    return run(async () => { await api('as_save_period_times', { p_term: termId, p_times: times }); draftClear(true); await refresh(); }, '교시별 시간 기준표(시정)를 저장했습니다.');
   },
   typeDel: (el) => {
     const t = S.types.find((x) => x.code === el.dataset.v);
@@ -2228,11 +2313,12 @@ const A = {
   budCancel: () => { budEdit = null; render(); },
   budDel: (el) => { if (!confirm(el.dataset.k === 'plan' ? '이 사업과 그 집행 내역을 모두 삭제할까요?' : (el.dataset.k === 'sweep' ? '이 항목을 삭제할까요?' : '이 집행 내역을 삭제할까요?'))) return;
     run(async () => { await api('as_budget_delete', { p_kind: el.dataset.k, p_id: +el.dataset.id }); BUD = null; render(); }, '삭제되었습니다.'); },
-  logout: async () => { try { await api('as_logout'); } catch (e) {} LS.set('as_auto', null); LS.set('as_token', null); setToken(null); setTerm(null); S = R = null; intro = false; closeModal(); render(); },
+  logout: async () => { if (!leaveSettings()) return; try { await api('as_logout'); } catch (e) {} LS.set('as_auto', null); LS.set('as_token', null); setToken(null); setTerm(null); S = R = null; intro = false; closeModal(); render(); },
   pwOpen: () => openModal(pwForm(false)),
   enroll: (el) => run(async () => { await api('as_enroll', { p_course: +el.dataset.id }); await refresh(); }, '신청되었습니다.'),
   waitOn: (el) => run(async () => { const n = await api('as_wait', { p_course: +el.dataset.id }); await refresh(); toast(`대기 ${n}번째로 등록했습니다. 자리가 나면 자동 신청됩니다.`); }),
   waitOff: (el) => run(async () => { await api('as_unwait', { p_course: +el.dataset.id }); await refresh(); }, '대기를 취소했습니다.'),
+  audKind: (el) => { audKind = el.dataset.v; AUD = null; render(); },
   auditReload: () => { AUD = null; render(); },
   payReload: () => { PAY = null; render(); },
   cancel: (el) => { if (confirm('신청을 취소할까요?')) run(async () => { await api('as_cancel_enroll', { p_course: +el.dataset.id }); await refresh(); }, '취소되었습니다.'); },
@@ -2319,6 +2405,13 @@ const A = {
   printPlans: () => { const cs = S.courses.filter((c) => c.status !== 'cancelled'); if (!cs.length) return toast('인쇄할 강좌가 없습니다.', true); doPrint(cs.map(planHtml).join('')); },
   datesReset: () => fillDates(null, $('#modal [name=type_code]').value, null, null, true),
   detail: (el) => { view.detailId = +el.dataset.id; view.addCls = ''; view.dateSel = ''; openModal(detailView(courseById(view.detailId))); },
+  hrStu: (el) => { view.hrStu = +el.dataset.s; openModal(hrEnrollView(view.hrStu)); },
+  hrEnroll: (el) => run(async () => { await api('as_hr_enroll', { p_course: +el.dataset.id, p_student: +el.dataset.s }); await refresh(); }, '수강신청했습니다.'),
+  hrCancel: (el) => {
+    const c = courseById(+el.dataset.id), s = R.students.find((x) => x.id === +el.dataset.s), n = attCountOf(c.id, s.id);
+    if (!confirm(`${s.name} 학생의 '${c.title}' 수강을 취소할까요?${n ? `\n이미 입력된 출석 ${n}건도 함께 삭제되며 되돌릴 수 없습니다.` : ''}`)) return;
+    run(async () => { await api('as_hr_cancel', { p_course: c.id, p_student: s.id }); await refresh(); }, '수강취소했습니다.');
+  },
   assign: (el) => run(async () => { await api('as_assign', { p_course: +el.dataset.id, p_student: +el.dataset.s }); await refresh(); }, '지정되었습니다.'),
   unassign: (el) => { if (confirm('이 학생을 수강생에서 제외할까요?')) run(async () => { await api('as_unassign', { p_course: +el.dataset.id, p_student: +el.dataset.s }); await refresh(); }, '제외되었습니다.'); },
   status: (el) => {
@@ -2333,7 +2426,7 @@ const A = {
       ...rosterOf(c.id).map((s) => [hakbun(s), s.grade, s.class, s.number, s.name, s.assigned ? '교사 지정' : '학생 신청'])]);
   },
   csvCourses: () => downloadCsv('강좌현황.csv', [['유형', '요일', '강좌명', '교사', '강의실', '학년', '인원', '정원', '상태'],
-    ...S.courses.map((c) => { const t = typeOf(c.type_code); return [t.name, daysText(c) + (c.period ? ' ' + c.period : ''), c.title, c.teacher_name, c.room, c.grades.join(' '), c.enrolled, c.capacity ?? '', STATUS[c.status]]; })]),
+    ...S.courses.map((c) => { const t = typeOf(c.type_code); return [t.name, daysText(c) + (c.period ? ' ' + c.period : ''), c.title, c.teacher_name, c.room, c.grades.join(' '), c.enrolled, c.capacity ?? '', statusInfo(c)[1]]; })]),
   csvCls: () => { const { head, rows } = classTable(view.cls); downloadCsv(`${view.cls}반_수강현황.csv`, [head, ...rows]); },
   printCls: () => {
     const { head, rows } = classTable(view.cls), [g, c] = view.cls.split('-');
@@ -2405,13 +2498,18 @@ const F = {
     const n = await api('as_copy_courses', { p_from: +fd.get('from'), p_to: termId, p_shift: +fd.get('shift') || 0 });
     await refresh(); toast(`${n}개 강좌를 복사했습니다. 날짜와 정원을 확인해 주세요.`);
   }),
-  settings: (fd) => run(async () => {
+  settings: (fd) => {
+    const from = fd.get('course_open_from'), to = fd.get('course_open_to');
+    if (!from !== !to) return toast('강좌 개설 허용 시작일과 종료일을 둘 다 넣거나 둘 다 비워 주세요.', true);
+    if (from && to < from) return toast('강좌 개설 허용 종료일이 시작일보다 빠릅니다.', true);
+    return run(async () => {
     await api('as_save_term', { p_term: {
       id: termId, title: fd.get('title'), start_date: fd.get('start_date') || null, end_date: fd.get('end_date') || null,
       min_students: fd.get('min_students'), pay_rate: unMoney(fd.get('pay_rate')) || null, course_open: fd.get('course_open') === 'on', enroll_open: fd.get('enroll_open') === 'on',
       course_open_from: fd.get('course_open_from') || null, course_open_to: fd.get('course_open_to') || null } });
+    draftClear(false);
     await refresh();
-  }, '저장되었습니다.'),
+  }, '저장되었습니다.'); },
   cancelClass: (fd) => {
     const c = courseById(+fd.get('id')), nd = fd.get('new') || null, per = mkPeriod(fd);
     if (!nd && per) return toast('보강 날짜도 골라 주세요.', true);
@@ -2492,11 +2590,13 @@ const armExitGuard = () => { try { history.pushState({ guard: 1 }, ''); } catch 
 window.addEventListener('popstate', () => {
   if (allowExit) return;
   if (token && S && budgetOn) { A.budgetBack(); return; }
-  if (token && S && S.term) { A.terms(); return; }
+  if (token && S && S.term) { if (!leaveSettings()) { armExitGuard(); return; } A.terms(); return; }
   if (confirm('사이트에서 나가시겠습니까?')) { allowExit = true; history.back(); }
   else armExitGuard();
 });
 armExitGuard();
+['input', 'change'].forEach((ev) => document.addEventListener(ev, (e) => { if (e.target.form && e.target.form === setForm()) setDraftRead(); }));
+window.addEventListener('beforeunload', (e) => { if (Object.keys(DRAFT).length) { e.preventDefault(); e.returnValue = ''; } });
 document.addEventListener('input', (e) => { if (e.target.classList && e.target.classList.contains('miss') && e.target.value.trim()) e.target.classList.remove('miss'); });
 document.addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.a === 'enter') A.enter();
