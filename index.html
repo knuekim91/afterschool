@@ -793,7 +793,7 @@ function budgetView() {
       ${body}</div>`;
 }
 // 선생님 안내서: 해당 방과후학교(term)가 끝나는 날까지 환영 문구 아래에 보임. 새 안내서는 파일을 올리고 아래 값만 바꾸면 됨
-const GUIDE = { term: 1, name: '2026 겨울방학 방과후학교', file: 'guide-2026-winter.pdf' };
+const GUIDE = { term: 1, name: '2026 겨울방학 방과후학교', file: 'guide-2026-winter.pdf?v=2' };
 function guideNote() {
   const t = S.terms.find((x) => x.id === GUIDE.term), today = todayStr();
   if (S.me.role !== 'teacher' || !t || (t.end_date && today > t.end_date)) return '';
