@@ -792,13 +792,24 @@ function budgetView() {
       <div class="row" style="gap:8px;margin-bottom:12px">${tab('plan', '예산 편성')}${tab('exec', '예산 집행')}${tab('sweep', '남은예산털기')}</div>
       ${body}</div>`;
 }
-// 선생님 안내서: 해당 방과후학교(term)가 끝나는 날까지 환영 문구 아래에 보임. 새 안내서는 파일을 올리고 아래 값만 바꾸면 됨
-const GUIDE = { term: 1, name: '2026 겨울방학 방과후학교', file: 'guide-2026-winter.pdf?v=2' };
+// 선생님 안내서 { 방과후학교 id: { name 짧은 이름, file 파일 } } — 새 안내서는 파일을 올리고 여기에 한 줄 추가
+// 운영이 끝나는 날까지는 첫 화면 환영 문구 아래에, 끝난 뒤에는 그 방과후학교 안의 [변경 기록] 옆 [안내서] 버튼으로 보임
+const GUIDES = {
+  1: { name: '2026 겨울방학 방과후학교', file: 'guide-2026-winter.pdf?v=2' },
+};
+const termEnded = (t) => !!t.end_date && todayStr() > t.end_date;
+// 조사 이/가: 마지막 한글에 받침이 있으면 '이'
+const iga = (w) => { const h = (w.match(/[가-힣]/g) || []).pop(); return w + (h && (h.charCodeAt(0) - 0xac00) % 28 ? '이' : '가'); };
 function guideNote() {
-  const t = S.terms.find((x) => x.id === GUIDE.term), today = todayStr();
-  if (S.me.role !== 'teacher' || !t || (t.end_date && today > t.end_date)) return '';
-  const on = t.start_date && today >= t.start_date;
-  return `<div class="guide"><span>${GUIDE.name}가 ${on ? '진행 중입니다' : '곧 진행됩니다'}. 안내서를 읽어주세요.</span><a href="${GUIDE.file}" target="_blank" rel="noopener">📖 안내서</a></div>`;
+  if (S.me.role !== 'teacher') return '';
+  const d = todayStr(), ts = S.terms.filter((t) => t.start_date && t.end_date && !termEnded(t)).sort((x, y) => (x.start_date < y.start_date ? -1 : 1));
+  const t = ts[0];                                         // 진행 중인 것 → 없으면 가장 가까운 다음 방과후학교
+  if (!t) return '';
+  const g = GUIDES[t.id], who = esc(iga(g ? g.name : t.title)), read = g ? ' 안내서를 읽어주세요.' : '';
+  const msg = d < t.start_date ? (g ? `${who} 곧 진행됩니다.${read}` : `다음 방과후학교 안내: ${who} ${dlabel(t.start_date)}부터 ${dlabel(t.end_date)}까지 진행될 예정입니다.`)
+    : d === t.end_date ? `${who} 오늘 마무리됩니다. 출석 입력이 빠진 날이 없는지 확인해 주세요.`
+    : `${who} ${d === t.start_date ? '오늘부터 시작됩니다' : `진행 중입니다 (~ ${dlabel(t.end_date)})`}. 당일 출석체크를 꼭 해주세요.`;
+  return `<div class="guide"><span>${msg}</span>${g ? `<a href="${g.file}" target="_blank" rel="noopener">📖 안내서</a>` : ''}</div>`;
 }
 function termsView() {
   const me = S.me, adm = isAdmin();
@@ -1295,7 +1306,7 @@ function teacherView() {
   tabs.splice(isSuper() ? 1 : 0, 0, ['cal', '캘린더']);     // Setup 바로 옆
   if (!tabs.some((t) => t[0] === tab)) tab = 'my';
   const body = { cal: calView, pay: payView, audit: auditView, dash: dashView, my: myCoursesView, hr: homeroomView, att: attAllView, plan: planAllView, all: allCoursesView, letter: letterView, cls: classView, people: peopleView, set: settingsView }[tab]();
-  return `<div class="tabs">${tabs.map(([k, n]) => `<button data-a="tab" data-v="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>${body}`;
+  return `<div class="tabs">${tabs.map(([k, n]) => `<button data-a="tab" data-v="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('')}${GUIDES[S.term.id] && termEnded(S.term) ? '<button data-a="guide">📖 안내서</button>' : ''}</div>${body}`;
 }
 // 강좌 상태를 실제로 신청이 되는지까지 따져서 표시: 유형(교사 지정)과 학기 전체 수강신청 열림 여부를 함께 봅니다
 function statusInfo(c) {
@@ -2330,6 +2341,7 @@ const A = {
   waitOn: (el) => run(async () => { const n = await api('as_wait', { p_course: +el.dataset.id }); await refresh(); toast(`대기 ${n}번째로 등록했습니다. 자리가 나면 자동 신청됩니다.`); }),
   waitOff: (el) => run(async () => { await api('as_unwait', { p_course: +el.dataset.id }); await refresh(); }, '대기를 취소했습니다.'),
   audKind: (el) => { audKind = el.dataset.v; AUD = null; render(); },
+  guide: () => window.open(GUIDES[S.term.id].file, '_blank', 'noopener'),
   auditReload: () => { AUD = null; render(); },
   payReload: () => { PAY = null; render(); },
   cancel: (el) => { if (confirm('신청을 취소할까요?')) run(async () => { await api('as_cancel_enroll', { p_course: +el.dataset.id }); await refresh(); }, '취소되었습니다.'); },
