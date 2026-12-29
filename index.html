@@ -168,6 +168,12 @@
   .course-box .chk-big input { width:18px; height:18px; margin:0; }
   .auto-chk { display:flex; align-items:center; gap:8px; margin:8px 0; font-size:14px; color:var(--sub); cursor:pointer; }
   .auto-chk input { width:auto; height:auto; margin:0; flex:none; }
+  .nopay-box { border:1px solid var(--line); border-radius:12px; background:#fcfbff; padding:10px 14px; margin:12px 0; }
+  .nopay-box label { display:flex; align-items:center; gap:8px; margin:0; font-size:15px; font-weight:600; color:var(--ink); cursor:pointer; }
+  .nopay-box input { width:18px; height:18px; margin:0; }
+  .nopay-box .sub { margin:4px 0 0 26px; }
+  form.nopay .nopay-box { border-color:var(--warn); background:#fff8f1; }
+  form.nopay #payBox, form.nopay .pa-cell { display:none; }   /* 예산 미사용이면 계좌 칸 숨김 */
   .course-box .saved { font-size:13px; color:var(--sub); margin:0 0 4px 26px; }
   .course-box.dirty { border-color:var(--warn); background:#fff8f1; }
   .unsaved { position:sticky; top:8px; z-index:5; display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:space-between;
@@ -799,16 +805,17 @@ const GUIDES = {
 };
 const termEnded = (t) => !!t.end_date && todayStr() > t.end_date;
 // 조사 이/가: 마지막 한글에 받침이 있으면 '이'
-const iga = (w) => { const h = (w.match(/[가-힣]/g) || []).pop(); return w + (h && (h.charCodeAt(0) - 0xac00) % 28 ? '이' : '가'); };
+const iga = (w) => { const h = (w.match(/[가-힣]/g) || []).pop(); return h && (h.charCodeAt(0) - 0xac00) % 28 ? '이' : '가'; };
+const kDate = (d) => `${+d.slice(5, 7)}월${+d.slice(8)}일`;   // 2027-01-11 → 1월11일
 function guideNote() {
   if (S.me.role !== 'teacher') return '';
   const d = todayStr(), ts = S.terms.filter((t) => t.start_date && t.end_date && !termEnded(t)).sort((x, y) => (x.start_date < y.start_date ? -1 : 1));
   const t = ts[0];                                         // 진행 중인 것 → 없으면 가장 가까운 다음 방과후학교
   if (!t) return '';
-  const g = GUIDES[t.id], who = esc(iga(g ? g.name : t.title)), read = g ? ' 안내서를 읽어주세요.' : '';
-  const msg = d < t.start_date ? (g ? `${who} 곧 진행됩니다.${read}` : `다음 방과후학교 안내: ${who} ${dlabel(t.start_date)}부터 ${dlabel(t.end_date)}까지 진행될 예정입니다.`)
+  const g = GUIDES[t.id], name = g ? g.name : t.title, who = `${esc(name)}(${kDate(t.start_date)} ~ ${kDate(t.end_date)})${iga(name)}`, read = g ? ' 안내서를 읽어주세요.' : '';
+  const msg = d < t.start_date ? (g ? `${who} 곧 진행됩니다.${read}` : `다음 방과후학교 안내: ${who} 진행될 예정입니다.`)
     : d === t.end_date ? `${who} 오늘 마무리됩니다. 출석 입력이 빠진 날이 없는지 확인해 주세요.`
-    : `${who} ${d === t.start_date ? '오늘부터 시작됩니다' : `진행 중입니다 (~ ${dlabel(t.end_date)})`}. 당일 출석체크를 꼭 해주세요.`;
+    : `${who} ${d === t.start_date ? '오늘부터 시작됩니다' : '진행 중입니다'}. 당일 출석체크를 꼭 해주세요.`;
   return `<div class="guide"><span>${msg}</span>${g ? `<a href="${g.file}" target="_blank" rel="noopener">📖 안내서</a>` : ''}</div>`;
 }
 function termsView() {
@@ -1207,11 +1214,12 @@ function payView() {
       <button class="small" data-a="payReload">새로고침</button></div>
     <p class="sub">시간표 기준 · 1시간당 ${Number(S.term?.pay_rate ?? 35000).toLocaleString()}원 · 기초반 1시간, 그 외 강좌 2시간 기준 · 수업 시간은 결강·보강을 반영한 실제 수업 횟수입니다.</p>
     <p class="sub">금액은 강좌의 수업 날짜와 결강·보강 기록에서 자동 계산되며, 금액만 따로 고칠 수 없습니다. 금액을 바꾸려면 해당 강좌의 수업 날짜·결강·보강을 고치세요.</p>
+    ${((x) => (x.length ? `<p class="sub"><span class="tag warn">예산 미사용</span> 다른 부서 운영으로 지급표에서 제외한 강좌 ${x.length}개: ${x.map((c) => `${esc(c.title)}(${esc(c.teacher_name)})`).join(', ')}</p>` : ''))(S.courses.filter((c) => c.no_pay && c.status !== 'cancelled'))}
     ${PAY.err ? `<p class="tag bad">${esc(PAY.err)}</p>` : ''}
     ${rows.length ? `<div class="scroll"><table><thead><tr><th>강좌명</th><th>학년</th><th>담당교사</th><th>수업 시간 (결보강 포함)</th><th>금액</th><th>계좌번호</th></tr></thead><tbody>
       ${body}
       <tr style="background:#ece9f6"><td colspan="3"><b>최종 합계</b></td><td class="nowrap"><b>${total.lessons}회 · ${total.hours}시간</b></td><td class="nowrap"><b>${money(total.amount)}</b></td><td></td></tr>
-      </tbody></table></div>` : '<p>이 방과후학교에 개설된 강좌가 없습니다.</p>'}</div>`;
+      </tbody></table></div>` : '<p>수당을 지급할 강좌가 없습니다.</p>'}</div>`;
 }
 let AUD = null;   // { key, rows }  변경 기록 캐시 (학기·보기별)
 let audKind = 'all';
@@ -1316,6 +1324,7 @@ function statusInfo(c) {
   if (byTeacher) return ['', '교사 지정'];
   return S.term.enroll_open ? ['ok', '신청 가능'] : ['warn', '수강신청 닫힘'];
 }
+const noPayTag = (c) => (c.no_pay ? ' <span class="tag warn">예산 미사용</span>' : '');   // 다른 부서 운영: 수당 지급표에서 제외
 function statusTag(c) { const [cls, text] = statusInfo(c); return `<span class="tag ${cls}">${text}</span>`; }
 // 지금 무엇이 열려 있는지 한눈에 (전체 강좌 화면)
 function stateBar() {
@@ -1332,7 +1341,7 @@ function myCoursesView() {
   return teacherToday(cs) + `<div class="card"><div class="row" style="justify-content:space-between"><h2>내 강좌</h2>
       <div style="flex:0 0 auto"><button class="pri" data-a="courseNew" ${canEdit ? '' : 'disabled'}>+ 강좌 개설</button></div></div>
     <p class="sub">운영 기간: ${periodText()}${canEdit ? '' : ' · 지금은 강좌 개설·수정 기간이 아닙니다.'}</p>
-    ${cs.length ? cs.map((c) => `<div class="course"><div><div class="t">${esc(c.title)} ${statusTag(c)}${incomplete(c) ? ' <span class="tag bad">작성 중 · 빠진 항목 있음</span>' : ''}</div>
+    ${cs.length ? cs.map((c) => `<div class="course"><div><div class="t">${esc(c.title)} ${statusTag(c)}${noPayTag(c)}${incomplete(c) ? ' <span class="tag bad">작성 중 · 빠진 항목 있음</span>' : ''}</div>
         <div class="sub">${courseMeta(c)} · 수업 ${allDates(c).length}회 · 계획서 ${planDone(c)}/${allDates(c).length} 입력</div>
         ${((d) => d.length ? `<div class="sub"><span class="tag bad">출석 미입력 ${d.length}일</span> ${d.slice(0, 8).map(md).join(', ')}${d.length > 8 ? ' …' : ''}</div>` : '')(myMissing(c))}</div>
       <div class="nowrap"><button class="small" data-a="printPlan" data-id="${c.id}">계획서 인쇄</button>
@@ -1347,7 +1356,7 @@ function allCoursesView() {
     const t = typeOf(c.type_code), low = c.status !== 'cancelled' && c.enrolled < min;
     const perText = c.period ? esc(c.period).replace(/ \/ |, /g, (m) => m.trim() + '<br>') : '';   // 긴 교시 목록은 줄바꿈
     return `<tr class="${low ? 'low' : ''}"><td>${esc(t.name)}<br><span class="sub">${daysText(c)}${c.period ? '<br>' + perText : ''}</span></td>
-      <td>${esc(c.title)}</td><td class="nowrap">${esc(c.teacher_name)}</td><td>${esc(c.room)}</td>
+      <td>${esc(c.title)}${noPayTag(c)}</td><td class="nowrap">${esc(c.teacher_name)}</td><td>${esc(c.room)}</td>
       <td class="nowrap">${c.grades.join(',')}</td>
       <td class="nowrap">${capText(c)}${low ? ' <span class="tag warn">인원 미달</span>' : ''}</td>
       <td class="nowrap">${c.dates.length && planDone(c) === allDates(c).length ? '<span class="tag ok">완료</span>' : `<span class="tag ${planDone(c) ? 'warn' : ''}">${planDone(c)}/${allDates(c).length}</span>`}</td>
@@ -1864,7 +1873,7 @@ function courseForm(c) {
     <div class="need"><b>모든 항목을 빠짐없이 입력해 주세요.</b> <span class="req">*</span> 표시는 필수이며, 날짜별 수업 내용까지 모두 적어야 [제출]됩니다.
       정원만 비워 둘 수 있습니다(비우면 인원 제한 없음). 아직 다 못 썼으면 <b>[임시 저장]</b>으로 저장해 두고 나중에 이어서 쓰세요.</div>
     <div id="clashBox"></div>
-    <form data-f="course" novalidate><input type="hidden" name="id" value="${isNew ? '' : c.id}">
+    <form data-f="course" novalidate class="${c.no_pay ? 'nopay' : ''}"><input type="hidden" name="id" value="${isNew ? '' : c.id}">
       <div class="row"><div><label>구분</label><select name="kind" data-c="formKind"><option value="normal" ${team ? '' : 'selected'}>일반강좌</option><option value="team" ${team ? 'selected' : ''}>팀티칭 (강사 여러 명)</option></select></div>
         <div id="teamNBox" class="${team ? '' : 'hidden'}"><label>강사 수 <span class="req">*</span></label><select name="team_n" data-c="formTeamN">${[2, 3, 4, 5].map((n) => `<option value="${n}" ${n === tn ? 'selected' : ''}>${n}명</option>`).join('')}</select></div></div>
       <div class="row"><div><label>강좌 유형 <span class="req">*</span></label><select name="type_code" data-c="formType">
@@ -1873,6 +1882,8 @@ function courseForm(c) {
       <div class="row"><div><label>강의실 <span class="req">*</span></label><input name="room" value="${esc(c.room)}"></div>
         <div><label>정원 (비우면 제한 없음)</label><input name="capacity" type="number" min="1" value="${c.capacity ?? ''}"></div>
         ${isAdmin() ? `<div><label>담당 교사</label><select name="teacher_id">${S.teachers.map((t) => `<option value="${t.id}" ${t.id === c.teacher_id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>` : ''}</div>
+      <div class="nopay-box"><label><input type="checkbox" name="no_pay" ${c.no_pay ? 'checked' : ''}> 방과후부 예산 미사용 (다른 부서에서 운영하는 강좌)</label>
+        <p class="sub">체크하면 수당 지급표에서 제외되고 계좌번호를 적지 않아도 됩니다. 수강신청·출석부는 그대로 사용합니다.</p></div>
       <div id="payBox" class="${team ? 'hidden' : ''}" style="margin-bottom:14px"><div class="row"><div style="flex:2 1 260px"><label>입금 계좌번호 <span class="req">*</span> (강사 수당을 입금받을 계좌)</label><input name="pay_account" value="${esc(isNew ? '급여 계좌' : (c.pay_account || ''))}" placeholder="예: 농협 301-0000-0000-00 홍길동"></div></div></div>
       <div id="normalBox" class="${team ? 'hidden' : ''}" style="margin-top:14px">
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px"><label style="margin:0">수업 요일 및 교시 설정 <span class="req">*</span></label>
@@ -1932,7 +1943,7 @@ function teamRow(i, s, n) {
   return `<div class="team-row${i >= n ? ' hidden' : ''}" style="border:1px solid #ddd;border-radius:10px;padding:8px 10px;margin:6px 0">
     <div class="row"><div><label>${i + 1}번 과목 <span class="req">*</span></label><input name="ss${i}" value="${esc((s && s.subject) || '')}" placeholder="예: 국어"></div>
       <div><label>담당 교사 <span class="req">*</span></label><select name="st${i}">${S.teachers.map((t) => `<option value="${t.id}" ${t.id === ((s && s.teacher_id) || S.me.id) ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
-      <div style="flex:2 1 260px"><label>이 강사의 입금 계좌 <span class="req">*</span> <span class="sub">(수당 입금용)</span></label><input name="pa${i}" value="${esc(s ? (s.pay_account || '') : '급여 계좌')}" placeholder="예: 농협 301-0000-0000-00 홍길동"></div></div>
+      <div class="pa-cell" style="flex:2 1 260px"><label>이 강사의 입금 계좌 <span class="req">*</span> <span class="sub">(수당 입금용)</span></label><input name="pa${i}" value="${esc(s ? (s.pay_account || '') : '급여 계좌')}" placeholder="예: 농협 301-0000-0000-00 홍길동"></div></div>
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0"><label style="margin:0">수업 요일 및 교시 설정 <span class="req">*</span></label>
       <select name="sm${i}" style="max-width:260px"><option value="common" ${mode === 'common' ? 'selected' : ''}>모든 요일 같은 교시</option><option value="perday" ${mode === 'perday' ? 'selected' : ''}>요일별로 다른 교시</option><option value="perdate" ${mode === 'perdate' ? 'selected' : ''}>날짜별로 다른 교시 (2주 이상 운영)</option></select></div>
     <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
@@ -2064,7 +2075,7 @@ function courseMissing(f) {
         if (!Object.keys(x.date_periods || {}).length) add(`팀티칭 ${i + 1}번 날짜별 교시`, box);
       }
       if (x.perday) x.days.forEach((d) => { if (!x.day_periods[d]) add(`팀티칭 ${i + 1}번 ${DAY[d]}요일 교시·시간`, f.querySelector(`[name=pd${i}_${d}]`)); });
-      if (!x.pay_account) add(`팀티칭 ${i + 1}번 입금 계좌`, f.querySelector(`[name=pa${i}]`));
+      if (!x.pay_account && !q('[name=no_pay]').checked) add(`팀티칭 ${i + 1}번 입금 계좌`, f.querySelector(`[name=pa${i}]`));
     });
   } else {
     if (!f.querySelectorAll('[name=days]:checked').length) add('수업 요일', q('[name=days]').parentElement.parentElement);
@@ -2107,7 +2118,7 @@ function saveCourse(fd, draft) {
       target: fd.get('target') || '', level: fd.get('level') || '', textbook: fd.get('textbook') || '', goals: fd.get('goals') || '',
       hours: fd.get('hours') || null, contents,
       id: fd.get('id') || null, term_id: termId, type_code: fd.get('type_code'), title: fd.get('title'), room: fd.get('room') || '',
-      capacity: fd.get('capacity') || null, teacher_id: fd.get('teacher_id') || null, pay_account: team ? (slots[0].pay_account || '') : (fd.get('pay_account') || ''),
+      capacity: fd.get('capacity') || null, no_pay: fd.get('no_pay') === 'on', teacher_id: fd.get('teacher_id') || null, pay_account: team ? (slots[0].pay_account || '') : (fd.get('pay_account') || ''),
       grades: fd.getAll('grades').map(Number), days, period, dates,
       day_periods: gp && gp.mode === 'perday' ? gp.day_periods : null, date_periods: gp && gp.mode === 'perdate' ? gp.date_periods : null } });
     await api('as_save_course_slots', { p_course: id, p_slots: slots });
@@ -2635,6 +2646,7 @@ document.addEventListener('change', (e) => {
   }
   const fm = e.target.form;
   if (fm && fm.closest && fm.closest('#modal') && fm.querySelector('#teamBox')) {   // 팀티칭 폼
+    if (e.target.name === 'no_pay') fm.classList.toggle('nopay', e.target.checked);
     if (e.target.name === 'kind' || e.target.name === 'team_n') toggleTeam(fm);
     if (/^sm\d$/.test(e.target.name)) applySlotMode(e.target.closest('.team-row'));
     if (/^tpc\d+$/.test(e.target.name)) {                    // 모든 요일 같은 교시 체크 → 교시·시간 자동 채움
