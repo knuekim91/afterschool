@@ -2308,14 +2308,29 @@ const A = {
   role: (el) => { loginRole = el.dataset.v; render(); },
   tab: (el) => { if (el.dataset.v !== tab && !leaveSettings()) return; tab = el.dataset.v; render(); },
   close: () => closeModal(),
-  accessLog: () => run(async () => {
-    const rows = await api('as_access_log_view', { p_limit: 300 });
+  accessLog: (el) => run(async () => {
+    const tabSel = (el && el.dataset && el.dataset.v) || 'log';
     const fmtAt = (t) => new Date(t).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-    openModal(`<h2>접속 기록</h2>
-      <p class="sub">로그인한 기록입니다. 같은 사람이 30분 안에 다시 들어온 경우에는 한 번만 남습니다. 최근 300건을 보여 줍니다.</p>
+    const tabs = [['log', '최근 기록'], ['teacher', '교사별 통계'], ['student', '학생별 통계']]
+      .map(([v, l]) => `<button data-a="accessLog" data-v="${v}" class="${v === tabSel ? 'pri' : ''}">${l}</button>`).join(' ');
+    let body;
+    if (tabSel === 'log') {
+      const rows = await api('as_access_log_view', { p_limit: 300 });
+      body = `<p class="sub">로그인한 기록입니다. 같은 사람이 30분 안에 다시 들어온 경우에는 한 번만 남습니다. 최근 300건을 보여 줍니다.</p>
       <div class="scroll" style="max-height:60vh"><table><thead><tr><th>시간</th><th>구분</th><th>이름 (명단)</th></tr></thead><tbody>
       ${(rows || []).map((r) => `<tr><td class="nowrap">${fmtAt(r.at)}</td><td>${r.role === 'teacher' ? '교사' : '학생'}</td><td>${esc(r.who || '')}</td></tr>`).join('') || '<tr><td colspan="3">기록이 없습니다.</td></tr>'}
-      </tbody></table></div>
+      </tbody></table></div>`;
+    } else {
+      const rows = (await api('as_access_stats', { p_role: tabSel })) || [];
+      const sum = (k) => rows.reduce((s, r) => s + (+r[k] || 0), 0);
+      const tr = (r) => `<tr><td>${esc(r.who || '')}</td><td>${r.day}</td><td>${r.week}</td><td>${r.month}</td><td>${r.year}</td><td><b>${r.total}</b></td><td class="nowrap">${r.last_at ? fmtAt(r.last_at) : ''}</td></tr>`;
+      body = `<p class="sub">접속 횟수입니다(30분 안 재접속은 1회). 일간=오늘, 주간=이번 주(월요일부터), 월간=이번 달, 년간=올해, 누적=전체. ${tabSel === 'student' ? '접속한 학생만 보입니다.' : ''}</p>
+      <div class="scroll" style="max-height:60vh"><table><thead><tr><th>${tabSel === 'teacher' ? '교사' : '학생'} (${rows.length}명)</th><th>일간</th><th>주간</th><th>월간</th><th>년간</th><th>누적</th><th>마지막 접속</th></tr></thead><tbody>
+      ${rows.map(tr).join('') || '<tr><td colspan="7">기록이 없습니다.</td></tr>'}
+      ${rows.length ? `<tr><td><b>합계</b></td><td><b>${sum('day')}</b></td><td><b>${sum('week')}</b></td><td><b>${sum('month')}</b></td><td><b>${sum('year')}</b></td><td><b>${sum('total')}</b></td><td></td></tr>` : ''}
+      </tbody></table></div>`;
+    }
+    openModal(`<h2>접속 기록</h2><div class="mt">${tabs}</div>${body}
       <div class="mt" style="text-align:right"><button data-a="close">닫기</button></div>`);
   }),
   enter: () => { intro = false; render(); },
