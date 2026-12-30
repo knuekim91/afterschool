@@ -1340,7 +1340,7 @@ function myCoursesView() {
   const cs = S.courses.filter((c) => c.teacher_id === S.me.id || teachesIn(c));   // 팀티칭으로 함께 맡은 강좌도 보임
   const canEdit = isAdmin() || courseOpenNow(S.term);
   return teacherToday(cs) + `<div class="card"><div class="row" style="justify-content:space-between"><h2>내 강좌</h2>
-      <div style="flex:0 0 auto"><button class="pri" data-a="courseNew" ${canEdit ? '' : 'disabled'}>+ 강좌 개설</button></div></div>
+      <div style="flex:0 0 auto"><button class="pri" data-a="courseNew">+ 강좌 개설</button></div></div>
     <p class="sub">운영 기간: ${periodText()}${canEdit ? '' : ' · 지금은 강좌 개설·수정 기간이 아닙니다.'}</p>
     ${cs.length ? cs.map((c) => `<div class="course"><div><div class="t">${esc(c.title)} ${statusTag(c)}${noPayTag(c)}${incomplete(c) ? ' <span class="tag bad">작성 중 · 빠진 항목 있음</span>' : ''}</div>
         <div class="sub">${courseMeta(c)} · 수업 ${allDates(c).length}회 · 계획서 ${planDone(c)}/${allDates(c).length} 입력</div>
@@ -2371,7 +2371,10 @@ const A = {
   auditReload: () => { AUD = null; render(); },
   payReload: () => { PAY = null; render(); },
   cancel: (el) => { if (confirm('신청을 취소할까요?')) run(async () => { await api('as_cancel_enroll', { p_course: +el.dataset.id }); await refresh(); }, '취소되었습니다.'); },
-  courseNew: () => { openModal(courseForm(null)); fillDates(null, $('#modal [name=type_code]').value); },
+  courseNew: () => {
+    // 교사 강좌 개설이 막혀 있으면 개설 창 대신 안내를 띄웁니다.
+    if (!isAdmin() && !courseOpenNow(S.term)) return alert('강좌개설이 필요한 경우 관리자(김재홍) 선생님께 연락바랍니다.');
+    openModal(courseForm(null)); fillDates(null, $('#modal [name=type_code]').value); },
   courseEdit: (el) => { const c = courseById(+el.dataset.id); openModal(courseForm(c)); fillDates(c.dates.length ? c.dates : null, c.type_code, c.days, c.contents); },
   typeDates: (el) => {
     const t = typeOf(el.dataset.v), cur = new Set(typeDatesOf(t.code));
