@@ -300,6 +300,7 @@
   .sheet.plan th { background:#f1f1f1; white-space:nowrap; }
   .sheet.plan td.l { text-align:left; white-space:pre-line; }
   .sheet.plan td.c { height:20pt; }
+  .sheet a.lnk { color:#1a56c4; text-decoration:underline; overflow-wrap:anywhere; }
   .sheet.poster { padding:2pt; }
   .sheet.poster .ph { display:flex; justify-content:space-between; align-items:center; gap:12pt; border-bottom:2.5pt solid #333; padding-bottom:6pt; margin-bottom:8pt; }
   .sheet.poster h2 { font-size:22pt; text-align:left; margin:0 0 3pt; }
@@ -383,6 +384,9 @@ let loginRole = 'student';
 let view = { cls: '', listFilter: '', detailId: null, addCls: '', mark: '◯', dateSel: '' };
 
 const $ = (s) => document.querySelector(s);
+// 글 속의 주소(http://, https://, www.)를 새 탭으로 열리는 링크로 바꿈
+const linkify = (s) => String(s ?? '').split(/((?:https?:\/\/|www\.)[A-Za-z0-9\-._~:\/?#@!$&*+,;=%]*[A-Za-z0-9\/=#&_~%-])/i).map((x, i) => (i % 2
+  ? `<a class="lnk" href="${esc(/^www\./i.test(x) ? 'https://' + x : x)}" target="_blank" rel="noopener noreferrer">${esc(x)}</a>` : esc(x))).join('');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -1828,14 +1832,15 @@ function planHtml(c) {
   const span = n ? `${allDates(c)[0].replace(/-/g, '.')} ~ ${allDates(c)[n - 1].replace(/-/g, '.')}` : periodText();
   const mk = new Map(changesOf(c.id).filter((x) => x.new_date && !x.extra).map((x) => [x.new_date, x]));
   const list = [...c.dates.map((d) => [d, mk.get(d), c.contents[d]]), ...(c.extras || []).map((x) => [x.new_date, x, x.content])].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  const rows = n ? list.map(([d, x, txt], i) => `<tr><td class="c">${i + 1}</td><td class="c" style="white-space:nowrap">${md(d)}(${dow(d)})${x ? `<br><span style="font-size:8.5pt">보강(${md(x.orig_date)}분)${x.new_period ? `<br>${esc(x.new_period.split('교시')[0])}교시` : ''}</span>` : ''}</td><td class="l">${esc(txt || '')}</td></tr>`).join('')
+  const rows = n ? list.map(([d, x, txt], i) => `<tr><td class="c">${i + 1}</td><td class="c" style="white-space:nowrap">${md(d)}(${dow(d)})${x ? `<br><span style="font-size:8.5pt">보강(${md(x.orig_date)}분)${x.new_period ? `<br>${esc(x.new_period.split('교시')[0])}교시` : ''}</span>` : ''}</td><td class="l">${linkify(txt || '')}</td></tr>`).join('')
                  : '<tr><td class="c" colspan="3">등록된 강의 날짜가 없습니다.</td></tr>';
   return `<section class="sheet plan"><h2>${year} 방과후학교 프로그램별 세부 운영 계획서</h2>
     <table><colgroup><col style="width:15%"><col style="width:30%"><col style="width:13%"><col style="width:8%"><col style="width:12%"><col style="width:22%"></colgroup><tbody>
       <tr><th rowspan="2">프로그램명</th><td rowspan="2">${esc(c.title)}</td><th>수업 장소</th><td colspan="3">${esc(c.room)}</td></tr>
       <tr><th>지도 교사</th><td colspan="3">${esc(c.teacher_name)}</td></tr>
       <tr><th>대상</th><td>${esc(c.target || c.grades.join(',') + '학년')}</td><th>수준</th><td>${esc(c.level)}</td><th>교재명</th><td>${esc(c.textbook)}</td></tr>
-      <tr><th>수업 목표</th><td class="l" colspan="5">${esc(c.goals)}</td></tr>
+      <tr><th>수업 목표</th><td class="l" colspan="5">${linkify(c.goals)}</td></tr>${c.online ? `
+      <tr><th>온라인 강의</th><td class="l" colspan="5">${linkify(c.online)}</td></tr>` : ''}
       <tr><th>운영 계획</th><td class="l" colspan="5">• 회당(${h}시간), 총 ${n}회차, 총 ${Math.round(n * h * 10) / 10}시간
 • 운영 시기 : ${span}
 • 매주 ${daysText(c)}${c.period ? ' · ' + esc(c.period) : ''}
@@ -1926,6 +1931,7 @@ function courseForm(c) {
         <div><label>회당 수업 시간 <span class="req">*</span></label><input name="hours" type="number" min="0.5" step="0.5" value="${c.hours ?? hoursOf(c.period)}"></div></div>
       <label>교재명 <span class="req">*</span> <span class="sub">(교재가 없으면 '자체 제작', '유인물' 등으로 적어 주세요)</span></label><input name="textbook" value="${esc(c.textbook || '')}" style="width:100%">
       <label>수업 목표 <span class="req">*</span></label><textarea name="goals" style="min-height:64px;font-family:inherit;font-size:15px" placeholder="1. …&#10;2. …">${esc(c.goals || '')}</textarea>
+      <label>온라인 강의 <span class="sub">(선택 · 주소를 넣으면 학생이 강의계획서에서 눌러 바로 열 수 있습니다. 여러 개면 한 줄에 하나씩)</span></label><textarea name="online" style="min-height:56px;font-family:inherit;font-size:15px" placeholder="예: NCS 개념 학습 https://…">${esc(c.online || '')}</textarea>
       <div class="row" style="align-items:flex-end"><div style="flex:1 1 320px"><label>강의 기간 <span class="req">*</span> <span class="sub">(운영 기간 안에서 이 강좌의 시작일과 끝일을 고르세요)</span></label>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input type="date" id="cfrom" value="${esc(courseRange(c).from)}" min="${esc(S.term.start_date || '')}" max="${esc(S.term.end_date || '')}"> ~ <input type="date" id="cto" value="${esc(courseRange(c).to)}" min="${esc(S.term.start_date || '')}" max="${esc(S.term.end_date || '')}">
         <span class="sub">운영 기간: ${esc(S.term.start_date || '')} ~ ${esc(S.term.end_date || '')}</span></div></div></div>
@@ -2133,7 +2139,7 @@ function saveCourse(fd, draft) {
     const gp = team ? null : gPeriods(f);
     const period = team ? f.querySelector('[name=period]').value : gp.period;
     const id = await api('as_save_course', { p_course: {
-      target: fd.get('target') || '', level: fd.get('level') || '', textbook: fd.get('textbook') || '', goals: fd.get('goals') || '',
+      target: fd.get('target') || '', level: fd.get('level') || '', textbook: fd.get('textbook') || '', goals: fd.get('goals') || '', online: fd.get('online') || '',
       hours: fd.get('hours') || null, contents,
       id: fd.get('id') || null, term_id: termId, type_code: fd.get('type_code'), title: fd.get('title'), room: fd.get('room') || '',
       capacity: fd.get('capacity') || null, link, no_pay: fd.get('no_pay') === 'on', teacher_id: fd.get('teacher_id') || null, pay_account: team ? (slots[0].pay_account || '') : (fd.get('pay_account') || ''),
