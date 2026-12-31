@@ -119,6 +119,11 @@
   .course .cact > * { box-sizing:border-box; height:38px; margin:0; padding:0 6px; border-radius:10px; font-size:14px; font-weight:600;
     display:flex; align-items:center; justify-content:center; }
   .course .cact > .tag { border:1px solid transparent; }
+  .course .cact.c3 { grid-template-columns:116px 116px 116px; }
+  .course .cact > a.lk, a.lk.small { text-decoration:none; color:#fff; background:var(--main); border:1px solid var(--main); }
+  .course .cact > a.lk:hover, a.lk.small:hover { background:var(--main-d); }
+  a.lk.small { display:inline-block; border-radius:8px; padding:4px 10px; font-size:13px; }
+  @media (max-width:760px) { .course .cact.c3 { grid-template-columns:104px; } .course .cact .nolk { display:none; } }
   @media (max-width:560px) { .course .cact { grid-template-columns:104px; } }
   .crumb { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
   .crumb button { border-radius:20px; padding:7px 16px; font-weight:700; color:var(--main-d); border-color:var(--main); background:#fff; }
@@ -1020,7 +1025,7 @@ function studentView() {
     return `<button class="pri" data-a="enroll" data-id="${c.id}">신청</button>`;
   };
   const item = (c, withAction) => `<div class="course"><div><div class="t">${esc(c.title)}</div>
-      <div class="sub">${courseMeta(c)}</div></div><div class="cact"><button data-a="viewPlan" data-id="${c.id}">강의계획서</button>${withAction ? action(c) : ''}</div></div>`;
+      <div class="sub">${courseMeta(c)}</div></div><div class="cact c3">${linkBtn(c) || '<span class="nolk"></span>'}<button data-a="viewPlan" data-id="${c.id}">강의계획서</button>${withAction ? action(c) : ''}</div></div>`;
 
   let html = todayCard(S) + `<div class="card"><h2>내 수강 강좌</h2>
     <p class="sub">운영 기간: ${periodText()} · 수강신청: ${open ? '<b>진행 중</b>' : '마감(신청 기간 아님)'}</p>
@@ -1325,6 +1330,10 @@ function statusInfo(c) {
   if (byTeacher) return ['', '교사 지정'];
   return S.term.enroll_open ? ['ok', '신청 가능'] : ['warn', '수강신청 닫힘'];
 }
+// 강의링크: 선생님이 넣은 주소가 있을 때만 버튼을 보여 줍니다(새 탭으로 열림)
+const fixLink = (v) => { const t = String(v || '').trim(); return !t || /^[a-z][a-z\d+.-]*:(?!\d)/i.test(t) ? t : 'https://' + t; };   // https:// 를 빼고 적으면 붙여 줌
+const okLink = (v) => { if (!/^https?:\/\/\S+$/i.test(v)) return false; try { return !!new URL(v).hostname; } catch { return false; } };
+const linkBtn = (c, cls = '') => (okLink(c.link || '') ? `<a class="lk ${cls}" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer">강의링크</a>` : '');
 const noPayTag = (c) => (c.no_pay ? ' <span class="tag warn">예산 미사용</span>' : '');   // 다른 부서 운영: 수당 지급표에서 제외
 function statusTag(c) { const [cls, text] = statusInfo(c); return `<span class="tag ${cls}">${text}</span>`; }
 // 지금 무엇이 열려 있는지 한눈에 (전체 강좌 화면)
@@ -1345,7 +1354,7 @@ function myCoursesView() {
     ${cs.length ? cs.map((c) => `<div class="course"><div><div class="t">${esc(c.title)} ${statusTag(c)}${noPayTag(c)}${incomplete(c) ? ' <span class="tag bad">작성 중 · 빠진 항목 있음</span>' : ''}</div>
         <div class="sub">${courseMeta(c)} · 수업 ${allDates(c).length}회 · 계획서 ${planDone(c)}/${allDates(c).length} 입력</div>
         ${((d) => d.length ? `<div class="sub"><span class="tag bad">출석 미입력 ${d.length}일</span> ${d.slice(0, 8).map(md).join(', ')}${d.length > 8 ? ' …' : ''}</div>` : '')(myMissing(c))}</div>
-      <div class="nowrap"><button class="small" data-a="printPlan" data-id="${c.id}">계획서 인쇄</button>
+      <div class="nowrap">${linkBtn(c, 'small')} <button class="small" data-a="printPlan" data-id="${c.id}">계획서 인쇄</button>
         <button class="small" data-a="detail" data-id="${c.id}">명단·출석부</button>
         ${ownsCourse(c) ? `<button class="small" data-a="courseEdit" data-id="${c.id}" ${canEdit ? '' : 'disabled'}>수정</button>
         <button class="small danger" data-a="courseDel" data-id="${c.id}" ${canEdit ? '' : 'disabled'}>삭제</button>` : '<span class="tag">팀티칭 강사</span>'}</div></div>`).join('')
@@ -1887,6 +1896,8 @@ function courseForm(c) {
       <div class="row"><div><label>강의실 <span class="req">*</span></label><input name="room" value="${esc(c.room)}"></div>
         <div><label>정원 (비우면 제한 없음)</label><input name="capacity" type="number" min="1" value="${c.capacity ?? ''}"></div>
         ${isAdmin() ? `<div><label>담당 교사</label><select name="teacher_id">${S.teachers.map((t) => `<option value="${t.id}" ${t.id === c.teacher_id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>` : ''}</div>
+      <label>강의링크 <span class="sub">(선택 · 온라인 강의실, 수업 자료 등의 주소. 넣으면 학생 화면의 [강의계획서] 왼쪽에 [강의링크] 버튼이 생깁니다)</span></label>
+      <input name="link" type="url" inputmode="url" value="${esc(c.link || '')}" placeholder="예: https://classroom.google.com/..." style="width:100%;margin-bottom:12px">
       <div class="nopay-box"><label><input type="checkbox" name="no_pay" ${c.no_pay ? 'checked' : ''}> 방과후부 예산 미사용 (다른 부서에서 운영하는 강좌)</label>
         <p class="sub">체크하면 수당 지급표에서 제외되고 계좌번호를 적지 않아도 됩니다. 수강신청·출석부는 그대로 사용합니다.</p></div>
       <div id="payBox" class="${team ? 'hidden' : ''}" style="margin-bottom:14px"><div class="row"><div style="flex:2 1 260px"><label>입금 계좌번호 <span class="req">*</span> (강사 수당을 입금받을 계좌)</label><input name="pay_account" value="${esc(isNew ? '급여 계좌' : (c.pay_account || ''))}" placeholder="예: 농협 301-0000-0000-00 홍길동"></div></div></div>
@@ -2107,6 +2118,8 @@ function courseMissing(f) {
   return miss;
 }
 function saveCourse(fd, draft) {
+  const link = fixLink(fd.get('link'));
+  if (link && !okLink(link)) { const i = document.querySelector('#modal [name=link]'); if (i) i.focus(); return toast('강의링크 주소를 확인해 주세요. 예: https://classroom.google.com/...', true); }
   const cf = document.querySelector('#modal form'), cl = clashes(cf);
   if (cl.length) { showClash(cf); const box = cf.querySelector('#clashBox'); if (box) box.scrollIntoView({ behavior: 'smooth', block: 'center' }); toast(`시간 겹침: ${cl[0]}`, true); return; }
   return run(async () => {
@@ -2123,7 +2136,7 @@ function saveCourse(fd, draft) {
       target: fd.get('target') || '', level: fd.get('level') || '', textbook: fd.get('textbook') || '', goals: fd.get('goals') || '',
       hours: fd.get('hours') || null, contents,
       id: fd.get('id') || null, term_id: termId, type_code: fd.get('type_code'), title: fd.get('title'), room: fd.get('room') || '',
-      capacity: fd.get('capacity') || null, no_pay: fd.get('no_pay') === 'on', teacher_id: fd.get('teacher_id') || null, pay_account: team ? (slots[0].pay_account || '') : (fd.get('pay_account') || ''),
+      capacity: fd.get('capacity') || null, link, no_pay: fd.get('no_pay') === 'on', teacher_id: fd.get('teacher_id') || null, pay_account: team ? (slots[0].pay_account || '') : (fd.get('pay_account') || ''),
       grades: fd.getAll('grades').map(Number), days, period, dates,
       day_periods: gp && gp.mode === 'perday' ? gp.day_periods : null, date_periods: gp && gp.mode === 'perdate' ? gp.date_periods : null } });
     await api('as_save_course_slots', { p_course: id, p_slots: slots });
