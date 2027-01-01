@@ -516,6 +516,7 @@ function render() {
   if (view.detailId && courseById(view.detailId)) openModal(detailView(courseById(view.detailId)));
   else if (view.hrStu && R && R.students.some((x) => x.id === view.hrStu)) openModal(hrEnrollView(view.hrStu));
   setDraftApply();
+  if (calQ) calFilter();
 }
 /* Setup: 저장하지 않은 변경 지키기 — 화면이 다시 그려져도 입력값을 유지하고, 저장 전임을 알림 */
 let DRAFT = {};                                             // { 칸 이름: 값 }  저장 전 입력값
@@ -1270,11 +1271,19 @@ function courseOpenNow(t) {
 }
 /* ---------------------------------------------------------------- 캘린더 (월간, 평일) */
 let calMonth = '';                                        // 보고 있는 달 YYYY-MM
+var calQ = '';                                            // 캘린더 검색어 (교사·강좌 이름)
+const calHit = (q) => { const k = calQ.trim().toLowerCase().replace(/\s+/g, ''); return !k || q.toLowerCase().replace(/\s+/g, '').includes(k); };
+function calFilter() {                                    // 검색어에 맞지 않는 수업 줄을 숨김 (다시 그리지 않아 입력 중 커서 유지)
+  let n = 0;
+  document.querySelectorAll('[data-calitem]').forEach((el) => { const on = calHit(el.dataset.calitem); el.style.display = on ? '' : 'none'; if (on) n++; });
+  const out = document.querySelector('[data-calcount]'); if (out) out.textContent = calQ.trim() ? `${n}건` : '';
+}
+document.addEventListener('input', (e) => { if (e.target && e.target.matches && e.target.matches('input[data-calq]')) { calQ = e.target.value; calFilter(); } });
 function calItems(d) {                                    // 그날 열리는 강좌 줄 (과목·강사·교시·강의실)
   const out = [];
   (S.courses || []).forEach((c) => {
     if (c.status === 'cancelled') return;
-    const add = (it, tag) => it.forEach((x) => out.push({ t: x.t + tag, s: x.s, p: x.p, r: c.room, k: c.type_code }));
+    const add = (it, tag) => it.forEach((x) => out.push({ t: x.t + tag, s: x.s, p: x.p, r: c.room, k: c.type_code, q: [c.title, c.teacher_name, x.t, x.s].join(' ') }));
     if ((c.dates || []).includes(d)) add(isTeamC(c) ? teamDay(S, c, d) : [{ t: c.title, s: c.teacher_name, p: periodOn(S, c, d) }], makeupOn(S, c, d) ? ' (보강)' : '');
     const ex = extraOn(c, d); if (ex) add(extraItems(S, c, ex), ' (보강)');
   });
@@ -1301,7 +1310,7 @@ function calView() {
   const cell = (d) => {
     if (!d) return '<td style="background:#f7f7f9"></td>';
     const dim = !inTerm(d), items = dim ? [] : calItems(d);
-    const body = items.length ? items.map((x) => `<div style="border-left:3px solid #7c5cff;padding:3px 6px;margin:4px 0;background:#faf8ff;border-radius:6px;text-align:left">
+    const body = items.length ? items.map((x) => `<div data-calitem="${esc(x.q)}" style="${calHit(x.q) ? '' : 'display:none;'}border-left:3px solid #7c5cff;padding:3px 6px;margin:4px 0;background:#faf8ff;border-radius:6px;text-align:left">
         <div style="font-size:13px"><b>${esc(x.t)}</b> <span class="sub">${esc(x.s)}</span></div>
         <div class="sub" style="font-size:12px">${esc(x.p)}${x.r ? ' · ' + esc(x.r) : ''}</div></div>`).join('')
       : (dim ? '' : '<span class="sub" style="font-size:12px">수업 없음</span>');
@@ -1311,7 +1320,9 @@ function calView() {
       <button class="small" data-a="calPrev">‹ 이전 달</button>
       <h2 style="margin:0">${y}년 ${m}월</h2>
       <button class="small" data-a="calNext">다음 달 ›</button>
-      <span class="sub">운영 기간 ${md(t.start_date)} ~ ${md(t.end_date)} · 평일만 표시</span></div>
+      <span class="sub">운영 기간 ${md(t.start_date)} ~ ${md(t.end_date)} · 평일만 표시</span>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:6px"><span class="sub" data-calcount></span>
+        <input type="search" data-calq value="${esc(calQ)}" placeholder="🔍 선생님 또는 강좌 이름" style="width:220px;margin:0"></div></div>
     <table class="week" style="width:100%;table-layout:fixed"><thead><tr>${['월', '화', '수', '목', '금'].map((w) => `<th style="text-align:center">${w}</th>`).join('')}</tr></thead>
       <tbody>${rows.filter(Boolean).map((r) => `<tr>${[0, 1, 2, 3, 4].map((c) => cell(r[c] || null)).join('')}</tr>`).join('')}</tbody></table>
     <p class="sub" style="margin-top:8px">강좌 개설·수정은 [내 강좌]에서 합니다. 이 캘린더는 보기 전용입니다.</p></div>`;
